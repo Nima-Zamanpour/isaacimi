@@ -8,6 +8,12 @@
 
 Isaac IMI is a small framework for running custom multi-robot simulations in NVIDIA Isaac Sim. You describe a scenario in a single YAML **blueprint** (environment, props, robots) and add behaviour through modular Python **plugins** that talk to ROS 2. The repository ships with example robots, a warehouse environment, a Nav2-based navigation setup and a ROS 2 → MQTT bridge.
 
+<p align="center">
+  <img src="docs/demo.gif" alt="The evorobot navigating autonomously between warehouse shelves in Isaac Sim (left) while RViz shows the lidar map and the planned path (right)" width="100%">
+  <br>
+  <em>Autonomous navigation: the evorobot follows a goal set in RViz (right) through the simulated warehouse (left).</em>
+</p>
+
 ## Features
 
 - **One YAML file per scenario.** Blueprints are checked against a schema, and every file they reference is checked too, before Isaac Sim starts. `isaacimi sim validate` runs the same checks without Isaac Sim.
@@ -56,6 +62,7 @@ Each robot in a blueprint becomes an Isaac Sim task. The task forwards the simul
 │   └── config/            # Nav2 parameter overrides
 ├── pathplanner/           # ROS 2 package with planner/controller/AMCL configs
 ├── mqtt_bridge/           # ROS 2 → MQTT translator node and bridge config
+├── docs/                  # demo media
 ├── scripts/               # install script and `isaacimi` CLI wrapper
 ├── tests/                 # pytest suite (runs without Isaac Sim)
 ├── Dockerfile, compose.yaml

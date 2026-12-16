@@ -1,0 +1,38 @@
+[build-system]
+requires = ["setuptools>=61", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "isaacimi"
+version = "0.1.0"
+description = "Configure and run multi-robot ROS 2 simulations in NVIDIA Isaac Sim from a single YAML blueprint."
+readme = "README.md"
+license = { text = "MIT" }
+authors = [
+    { name = "Adrián" },
+    { name = "Alonso" },
+    { name = "Niklas" },
+    { name = "Nima" },
+]
+requires-python = ">=3.10"
+dependencies = [
+    "cerberus",
+    "click",
+    "pyyaml",
+]
+
+[project.optional-dependencies]
+test = [
+    "pytest",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.ruff]
+target-version = "py310"
+line-length = 120
+
+[tool.ruff.lint]
+# Syntax errors and pyflakes checks (undefined names, unused imports/variables, ...)
+select = ["E9", "F"]

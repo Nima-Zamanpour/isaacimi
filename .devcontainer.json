@@ -1,0 +1,7 @@
+{
+  "name": "Isaac IMI",
+  "dockerComposeFile": "./compose.yaml",
+  "service": "isaacsim",
+  "workspaceFolder": "/isaacimi",
+  "shutdownAction": "stopCompose"
+}

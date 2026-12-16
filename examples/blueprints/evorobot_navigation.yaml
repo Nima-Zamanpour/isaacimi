@@ -1,0 +1,124 @@
+app:
+  headless: false
+  renderer: RayTracedLighting
+  livestream: false
+
+world:
+  stage_units_in_meters: 1.0
+  physics_dt: 0.0166  # 60 Hz physics
+  rendering_dt: 0.0166  # 60 Hz rendering
+
+# Load custom robot plugins
+robot_plugins:
+  - filepath: ../plugins/sensor_plugins.py
+    classes: [RTXLidarPlugin]
+  - filepath: ../plugins/pose_odometry_plugin.py
+    classes: [PoseOdometryPlugin]
+  - filepath: ../plugins/static_tf_plugin.py
+    classes: [StaticTFPlugin]
+  - filepath: ../plugins/cmd_vel_kinematic_plugin.py
+    classes: [CmdVelKinematicPlugin]
+  - filepath: ../plugins/navigation_stack_plugin.py
+    classes: [SLAMPlugin, LocalizationPlugin, FullNavigationPlugin, PathPlannerPlugin]
+  - filepath: ../plugins/battery_plugin.py
+    classes: [BatteryPlugin]
+
+scene:
+  environment:
+    usd_path: ../environments/warehouse_two_shelves.usd
+    prim_path: /World/environment
+  props:
+    - name: shelf_group
+      usd_path: ../environments/shelf_group.usd
+      prim_path: /World/shelf_group
+      position: [0.8, -0.0, 0.01]
+      orientation: [1.0, 0.0, 0.0, 0.0]
+      scale: [1.0, 1.0, 1.0]
+    
+  
+  robots:
+    - name: evorobot
+      usd_path: ../robots/evorobot_usd/temp.usd
+      prim_path: /World/evorobot
+      position: [4, 4, 0]
+      orientation: [1, 0, 0, 0]  # [w, x, y, z] quaternion
+      
+      plugins:
+        # Battery monitoring and power consumption simulation
+        - class: BatteryPlugin
+          params:
+            drain_per_second: 0.00006944
+            voltage_nominal: 46.0
+            voltage_charging: 49.5
+            voltage_drop_moving: 2.0
+            voltage_drop_initial: 4.0
+            motion_multiplier: 8.0
+            publish_period_sec: 3.0
+        
+        # Publish odom and odom->base_link TF for Nav2/AMCL/SLAM
+        - class: PoseOdometryPlugin
+          params:
+            topic_name: odom
+            odom_frame_id: odom
+            base_frame_id: base_link
+            publish_tf: true
+            # Use the actual base_link prim pose (not the robot root prim).
+            pose_prim_path: /World/evorobot/base_footprint/base_link
+            # Align base_link forward axis with the model (deg).
+            yaw_offset_deg: 0.0
+
+        # Kinematic cmd_vel controller (moves base from Twist)
+        - class: CmdVelKinematicPlugin
+          params:
+            topic_name: cmd_vel
+            # Integrate cmd_vel in base_link frame and back-solve the root pose.
+            base_prim_path: /World/evorobot/base_footprint/base_link
+            # Use the same offset so cmd_vel aligns with base_link.
+            yaw_offset_deg: 0.0
+        
+        # RTX Lidar sensor - publishes LaserScan data
+        - class: RTXLidarPlugin
+          params:
+            # Attach the RTX lidar under base_link. If this prim path doesn't exist in your USD,
+            # change it to the correct base_link prim path for evorobot.
+            parent_prim: /World/evorobot/base_footprint/base_link
+            lidar_name: lidar
+            config: OS0_REV6_128ch10hz1024res
+            translation: [0.0, 0.0, 0.4]
+            rotation: [1, 0, 0, 0]  # [w, x, y, z] quaternion
+            topic_name: scan
+            frame_id: base_link
+            data_type: LaserScan  # or PointCloud2
+
+        # Provide an identity transform so base_footprint exists for tools that expect it.
+        - class: StaticTFPlugin
+          params:
+            parent_frame: base_link
+            child_frame: base_footprint
+            translation: [0.0, 0.0, 0.0]
+            rotation: [1, 0, 0, 0]
+        
+        # Navigation: enable exactly ONE of the following plugins.
+        #
+        # 1) SLAM - build a new map with slam_toolbox
+        # - class: SLAMPlugin
+        #   params: {}
+        #
+        # 2) Localization only - AMCL on an existing map
+        # - class: LocalizationPlugin
+        #   params:
+        #     map_yaml_file: /isaacimi/examples/maps/demo_map.yaml
+        #
+        # 3) Full Nav2 stack (BT navigator, MPPI controller, behaviors, ...)
+        # - class: FullNavigationPlugin
+        #   params:
+        #     map_yaml_file: /isaacimi/examples/maps/demo_map.yaml
+        #     navigation_params_file: /isaacimi/examples/config/nav2_params_evorobot.yaml
+        #
+        # 4) Minimal planner + controller using the configs in pathplanner/config (default)
+        - class: PathPlannerPlugin
+          params:
+            map_yaml_file: /isaacimi/examples/maps/demo_map.yaml
+
+# Send goals from RViz:
+#   rviz2 --ros-args -p use_sim_time:=true -r __ns:=/evorobot -r /initialpose:=/evorobot/initialpose -r /goal_pose:=/evorobot/goal_pose

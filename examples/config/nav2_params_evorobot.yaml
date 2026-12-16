@@ -1,0 +1,55 @@
+# Lighter Nav2 tuning for evorobot in Isaac Sim.
+# This file ONLY overrides a few parameters to make navigation less strict.
+
+controller_server:
+  ros__parameters:
+    # Allow more time to make progress before aborting
+    progress_checker:
+      required_movement_radius: 0.1
+      movement_time_allowance: 45.0
+    # Allow larger goal tolerance
+    general_goal_checker:
+      xy_goal_tolerance: 0.4
+      yaw_goal_tolerance: 0.4
+    # Increase speed limits
+    FollowPath:
+      # Trajectory sampling (avoid "0 trajectories" if base file differs)
+      vx_samples: 20
+      vy_samples: 1
+      vtheta_samples: 20
+      sim_time: 1.7
+
+      # Speed limits
+      max_vel_x: 1.0
+      max_speed_xy: 1.0
+      max_vel_theta: 2.2
+      acc_lim_x: 3.5
+      acc_lim_theta: 4.0
+
+      # Prevent "creeping" (too-slow commands)
+      min_vel_x: 0.05
+      min_speed_xy: 0.05
+
+local_costmap:
+  local_costmap:
+    ros__parameters:
+      # Smaller robot radius for tighter spaces
+      robot_radius: 0.18
+      # Softer inflation
+      inflation_layer:
+        inflation_radius: 0.35
+        cost_scaling_factor: 2.0
+      # Slow down costmap update to reduce oscillation when near obstacles
+      update_frequency: 3.0
+      publish_frequency: 1.0
+
+global_costmap:
+  global_costmap:
+    ros__parameters:
+      robot_radius: 0.18
+      inflation_layer:
+        inflation_radius: 0.6
+        cost_scaling_factor: 2.0
+      update_frequency: 0.5
+      publish_frequency: 0.5
+

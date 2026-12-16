@@ -1,0 +1,112 @@
+app:
+  headless: false
+  renderer: RayTracedLighting
+  livestream: true
+  
+world:
+  stage_units_in_meters: 1.0
+  physics_dt: 0.0166
+  rendering_dt: 0.0166
+
+scene:
+  environment:
+    usd_path: ../environments/warehouse_two_shelves.usd
+    prim_path: /World/environment
+  props:
+    - name: shelve
+      usd_path: ../environments/Shelve_complete_v8.usd
+      prim_path: /World/Shelve_complete_v8
+      position: [2.9, 0.6, 1.1]
+      orientation: [1.0, 0.0, 0.0, 0.0]
+      scale: [0.001, 0.001, 0.001]
+  robots:
+    - name: evorobot
+      usd_path: ../robots/evorobot_v1.usd
+      prim_path: /World/evorobot
+      position: [4, 4, 1]
+      orientation: [1, 0, 0, 0] # quaternion
+      plugins: # optional plugins
+        - class: BatteryPlugin
+          params:
+            initial_soc: 1.0       # 0.0 - 1.0
+            drain_per_second: 0.0005
+            publish_ros: true
+            topic: battery_state
+            frame_id: base_link
+
+            
+        - class: DummyRobotControllerPlugin
+          params:
+            twist_topic: "/cmd_vel"
+            lift_topic: "/lift_cmd_old"  # Changed to avoid conflict
+
+        - class: DebugJointsPlugin
+          params: {}
+
+        - class: JointPositionPlugin
+          params:
+            topic_name: "lift_cmd"
+            speed_topic: "lift_cmd_speed"
+            enable_topic: "lift_cmd_enable"
+            max_velocity: 0.2
+            start_enabled: false
+            joint_names: 
+              - "base_link_2_back_pndlm_link"
+              - "base_link_2_front_pndlm_link"
+
+        - class: RTXLidarPlugin
+          params:
+            parent_prim: World/evorobot/base_footprint/base_link/lidar_link
+            lidar_name: lidar_link
+            config: OS0_REV6_128ch10hz1024res
+            topic_name: point_cloud
+            frame_id: lidar_link
+            translation: [0, 0, 0]
+            rotation: [1, 0, 0, 0]
+            data_type: PointCloud2
+
+        - class: RTXLidarPlugin
+          params:
+            parent_prim: World/evorobot/base_footprint/base_link/laser_1_link
+            lidar_name: fr_lidar
+            config: OS0_REV6_128ch10hz1024res
+            topic_name: fr_lidar
+            frame_id: fr_lidar
+            translation: [0, 0, 0]
+            rotation: [1, 0, 0, 0]
+            data_type: LaserScan
+
+        - class: RTXLidarPlugin
+          params:
+            parent_prim: World/evorobot/base_footprint/base_link/laser_2_link
+            lidar_name: bl_lidar
+            config: OS0_REV6_128ch10hz1024res
+            topic_name: bl_lidar
+            frame_id: bl_lidar
+            translation: [0, 0, 0]
+            rotation: [1, 0, 0, 0]
+            data_type: LaserScan
+
+        - class: JointStatePublisherPlugin
+          params:
+            topic_name: joint_states
+
+robot_plugins:
+  - filepath: ../plugins/battery_plugin.py
+    classes:
+      - BatteryPlugin
+  - filepath: ../plugins/dummy_robot_plugins.py
+    classes:
+      - DummyRobotControllerPlugin
+  - filepath: ../plugins/debug_joints_plugin.py
+    classes:
+      - DebugJointsPlugin
+  - filepath: ../plugins/joint_position_plugin.py
+    classes:
+      - JointPositionPlugin
+  - filepath: ../plugins/joint_state_publisher_plugin.py
+    classes:
+      - JointStatePublisherPlugin
+  - filepath: ../plugins/sensor_plugins.py
+    classes:
+      - RTXLidarPlugin

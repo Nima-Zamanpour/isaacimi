@@ -22,7 +22,12 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+sim2d = [
+    "matplotlib",
+    "numpy",
+]
 test = [
+    "isaacimi[sim2d]",
     "pytest",
 ]
 

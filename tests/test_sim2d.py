@@ -13,6 +13,7 @@ from isaacimi.sim2d import (
     GridWorld,
     Lidar,
     OdometryNoise,
+    OmniOdometry,
     Recording,
     Scenario,
     ScenarioError,
@@ -171,6 +172,23 @@ class TestMotion:
         x_std, _, yaw_std = np.std(ends, axis=0)
         assert x_std == pytest.approx(0.04, rel=0.1)
         assert yaw_std == pytest.approx(0.02, rel=0.1)
+
+
+    def test_sideways_odometry(self):
+        exact = OmniOdometry(OdometryNoise(), np.random.default_rng(0), pose=(1.0, 2.0, math.pi / 2))
+        assert exact.update([0.5, 0.2, 0.1]) == pytest.approx([0.5, 0.2, 0.1])
+        assert exact.pose == pytest.approx([0.8, 2.5, math.pi / 2 + 0.1])
+
+        noise = OdometryNoise(distance_scale=1.1, heading_bias=0.05)
+        drifting = OmniOdometry(noise, np.random.default_rng(0))
+        drifting.update([0.0, 2.0, 0.0])
+        assert drifting.pose == pytest.approx([0.0, 2.2, 0.1])
+
+    def test_standing_still_causes_no_drift(self):
+        odometry = OmniOdometry(NOISE_PRESETS["high"], np.random.default_rng(0))
+        for _ in range(100):
+            odometry.update([0.0, 0.0, 0.0])
+        assert odometry.pose == pytest.approx([0.0, 0.0, 0.0])
 
 
 class TestSimulator:

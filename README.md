@@ -28,7 +28,7 @@ Isaac IMI is a small framework for running custom multi-robot simulations in NVI
 - **Robot state.** A per-robot key/value store, used for example by the battery simulation.
 - **MQTT bridge.** Forwards `/cmd_vel` and `/odom/filtered` as JSON to any MQTT broker.
 - **MuJoCo backend.** Runs the same blueprints without Isaac Sim and without an NVIDIA GPU, for example in WSL on a laptop.
-- **Shelf transport.** A ROS 2 node that finds a shelf with the lidar, drives under it, lifts it and carries it to a new place.
+- **Shelf transport.** A ROS 2 node that finds a shelf with the lidar, drives under it, lifts it and carries it to a new place, with live SLAM and Nav2 if you like.
 - **2D simulator.** A NumPy-only simulator with a lidar and drifting wheel odometry, for working on SLAM on any laptop, without Isaac Sim, ROS 2 or a GPU.
 - **Lidar SLAM from scratch.** Scan matching, loop closure with a pose graph and occupancy grid mapping in plain NumPy, measured against the true path.
 - **Docker setup.** Isaac Sim 4.5, ROS 2 Humble, Nav2 and slam_toolbox in one image.
@@ -122,6 +122,7 @@ isaacimi sim validate examples/blueprints/*.yaml
 | `evorobot_navigation.yaml` | evorobot with lidar, odometry and Nav2 navigation on a saved map |
 | `dingo_3x_warehouse_two_shelves.yaml` | three Clearpath Dingo robots with differential drive control |
 | `evorobot_shelf_transport.yaml` | evorobot that lifts and carries shelves (needs MuJoCo) |
+| `evorobot_shelf_navigation.yaml` | the same with drifting odometry, for SLAM and Nav2 (needs MuJoCo) |
 | `dingo_3x_navigation.yaml` | three Dingos with lidar and drifting wheel odometry, for SLAM and Nav2 (made for MuJoCo) |
 
 `src/`, `examples/`, `scripts/` and `pathplanner/` are mounted into the container, so you can edit them on the host without rebuilding the image.
@@ -211,6 +212,7 @@ robot.state["battery_soc"] = max(0.0, soc - 0.001)
 | `DifferentialControllerPlugin` | `differential_controller_plugin.py` | Converts `cmd_vel` into wheel joint velocities |
 | `CmdVelKinematicPlugin` | `cmd_vel_kinematic_plugin.py` | Moves the robot base kinematically from `cmd_vel` |
 | `MecanumDrivePlugin` | `mecanum_drive_plugin.py` | Drives in any direction with limited force, so that the robot can carry a load (needs MuJoCo) |
+| `NoisyOdometryPlugin` | `noisy_odometry_plugin.py` | Odometry with the errors of real wheel encoders, for robots that can drive in any direction |
 | `DummyRobotControllerPlugin` | `dummy_robot_plugins.py` | Twist and lift control, publishes odometry and TF |
 | `JointPositionPlugin` | `joint_position_plugin.py` | Position control of joints (e.g. the lift) with speed and enable topics |
 | `JointStatePublisherPlugin` | `joint_state_publisher_plugin.py` | Publishes `joint_states` |
@@ -303,7 +305,7 @@ kill -INT %1 && wait
 python3 -m isaacimi.cli slam dingo1.npz --plot slam.png --map my_map.yaml
 ```
 
-Or navigate with Nav2. The default map was made with the SLAM in this repository. With `slam:=true`, slam_toolbox builds a new one while driving:
+Or navigate with Nav2. The default map was made with the SLAM in this repository. With `slam:=true`, slam_toolbox builds a new one while driving, and with `slam:=isaacimi`, the SLAM in this repository does:
 
 ```bash
 ros2 launch examples/launch/nav2_dingo.launch.py robot:=dingo1
@@ -327,11 +329,34 @@ The [node](examples/nodes/shelf_transport_node.py) only uses ROS topics:
 3. It raises the robot, which lifts the shelf 4 to 5 cm off the floor, and carries it to its new place.
 4. It puts the shelf down, drives out, and measures where the shelf is now. In the example, it ends up less than 1 cm from its goal.
 
-The robot stops when something is in its way. It drives in straight lines and does not plan a path around obstacles, so use `--via X Y` (more than once if needed) to lead it around them.
+The robot stops when something is in its way. It drives in straight lines and does not plan a path around obstacles, so use `--via X Y` (more than once if needed) to lead it around them, or use Nav2 as described [below](#carrying-shelves-with-slam-and-nav2).
 
 Without `--shelf`, the node waits for jobs on `/evorobot/shelf_transport/job` (`PoseArray`: the shelf, points on the way, the new place). It reports its progress on `/evorobot/shelf_transport/status`.
 
 Nothing is attached or teleported: the motors of the lift carry the weight, the shelf is held by friction, and the bins lie loosely on it. Only the wheels are simplified, a limited force on the robot replaces their grip.
+
+### Carrying shelves with SLAM and Nav2
+
+In the example above, the robot knows exactly where it is. Here, its odometry drifts as on a real robot, it has no map, and it plans its own way:
+
+```bash
+python3 -m isaacimi.cli sim run examples/blueprints/evorobot_shelf_navigation.yaml --backend mujoco
+
+# in a second and third terminal
+ros2 launch examples/launch/nav2_evorobot.launch.py
+python3 examples/nodes/shelf_transport_node.py --nav2 --shelf 4.57 -2.77 0 --to 4.0 4.0 0
+```
+
+[This video](docs/shelf_navigation.mp4) shows the job together with the map that the robot builds.
+
+- **SLAM.** [slam_node.py](examples/nodes/slam_node.py) runs the [SLAM of this repository](#slam-from-scratch) live and publishes the map and the position for Nav2. `slam:=true` uses slam_toolbox instead.
+- **Path planning.** Nav2 drives the long distances. Below the shelf and for the last metre, the node steers by the lidar itself.
+- **What the lidar does not see.** It measures 20 cm above the floor, below the boards of shelves and the beams of racks. The empty robot therefore drives lowered, so that it fits under both. For a loaded robot, a [keep-out map](scripts/make_keepout_map.py) closes the racks.
+- **The load.** [load_filter_node.py](examples/nodes/load_filter_node.py) removes the legs of the carried shelf from the scan. Otherwise they would end up in the map. Nav2 also gets the larger footprint.
+
+In three test jobs of 13 to 19 m, the odometry was off by 0.25 to 0.7 m at the end. SLAM knew the position to 1.5 cm on average (slam_toolbox: 3 cm in one of these jobs), and the shelves ended up 2 to 3 cm from their goals.
+
+Run this simulation in real time, because Nav2 controls the robot at a fixed rate of real time. If Nav2 or slam_toolbox report transforms that are too old in WSL, check that Windows synchronises its clock (Settings > Time & language): if it is wrong, the clock in WSL jumps back and forth.
 
 ### How it works
 
@@ -379,7 +404,7 @@ The simulator is kept simple: the world is flat and static, the robot is a disc 
 
 ## SLAM from scratch
 
-[src/isaacimi/slam](src/isaacimi/slam) is a 2D lidar SLAM written in plain NumPy. It is separate from the slam_toolbox setup used in Isaac Sim, and works on recordings of the 2D simulator and of ROS 2 robots (`ros record`):
+[src/isaacimi/slam](src/isaacimi/slam) is a 2D lidar SLAM written in plain NumPy. It is separate from the slam_toolbox setup used in Isaac Sim. It works on recordings of the 2D simulator and of ROS 2 robots (`ros record`), or live as a [ROS 2 node](examples/nodes/slam_node.py):
 
 ```bash
 python -m isaacimi.cli slam run.npz --plot slam.png --map my_map.yaml

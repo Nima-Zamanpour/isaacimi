@@ -47,13 +47,15 @@ class LoopClosure:
 class Slam:
     """Online SLAM: feed it one odometry pose and scan at a time.
 
-    The map frame starts at the first pose, because SLAM cannot know where in the world the robot is.
+    The map frame starts at the first pose, because SLAM cannot know where in the world the robot is. If you know it,
+    pass it as ``start_pose``.
     """
 
-    def __init__(self, angles: np.ndarray, config: SlamConfig | None = None) -> None:
+    def __init__(self, angles: np.ndarray, config: SlamConfig | None = None, start_pose=(0.0, 0.0, 0.0)) -> None:
         self.config = config or SlamConfig()
         self.loop_closures: list[LoopClosure] = []
         self._angles = np.asarray(angles, dtype=float)
+        self._start_pose = np.array(start_pose, dtype=float)
         self._graph = PoseGraph()
         # Per keyframe
         self._poses = np.empty((0, 3))
@@ -65,6 +67,15 @@ class Slam:
         self._scan_keyframes: list[int] = []
         self._scan_offsets: list[np.ndarray] = []
         self._last_loop_attempt = 0.0
+
+    @property
+    def angles(self) -> np.ndarray:
+        """Directions of the lidar beams."""
+        return self._angles
+
+    @property
+    def keyframe_scans(self) -> np.ndarray:
+        return np.array(self._scans)
 
     @property
     def keyframe_poses(self) -> np.ndarray:
@@ -79,7 +90,7 @@ class Slam:
         """Process one scan and return the estimated pose of the robot."""
         odom_pose = np.array(odom_pose, dtype=float)
         if not self._odom:
-            self._add_keyframe(np.zeros(3), odom_pose, scan, travel=0.0)
+            self._add_keyframe(self._start_pose, odom_pose, scan, travel=0.0)
         else:
             motion = relative(self._odom[-1], odom_pose)
             distance = math.hypot(motion[0], motion[1])
@@ -93,7 +104,7 @@ class Slam:
 
     def build_map(self, resolution: float = 0.05) -> GridWorld:
         """Occupancy grid from all keyframes at their current poses."""
-        return build_map(self._poses, np.array(self._scans), self._angles, resolution)
+        return build_map(self._poses, self.keyframe_scans, self._angles, resolution)
 
     def _add_keyframe(self, pose: np.ndarray, odom_pose: np.ndarray, scan: np.ndarray, travel: float) -> None:
         scan = np.asarray(scan, dtype=float)

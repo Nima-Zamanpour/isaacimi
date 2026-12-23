@@ -7,7 +7,7 @@ Poses are ``[x, y, yaw]`` in metres and radians, with x pointing forward and y p
 """
 
 from .lidar import Lidar
-from .motion import NOISE_PRESETS, OdometryNoise, WheelOdometry
+from .motion import NOISE_PRESETS, OdometryNoise, OmniOdometry, WheelOdometry
 from .recording import Recording
 from .scenario import Scenario, ScenarioError, load_scenario, run_scenario
 from .simulator import Simulator2D
@@ -18,6 +18,7 @@ __all__ = [
     "GridWorld",
     "Lidar",
     "OdometryNoise",
+    "OmniOdometry",
     "Recording",
     "Scenario",
     "ScenarioError",

@@ -9,7 +9,7 @@ from click.testing import CliRunner
 from isaacimi.cli import cli_main
 from isaacimi.sim2d import GridWorld, Lidar, Scenario, load_scenario, run_scenario
 from isaacimi.sim2d.motion import compose, relative
-from isaacimi.slam import PoseGraph, ScanMatcher, SlamConfig, build_map, run_slam
+from isaacimi.slam import PoseGraph, ScanMatcher, Slam, SlamConfig, build_map, run_slam
 from isaacimi.slam.scan_matching import LikelihoodField, ScanPoints, transform
 
 WAREHOUSE_LOOP = Path(__file__).resolve().parent.parent / "examples" / "sim2d" / "warehouse_loop.yaml"
@@ -170,6 +170,17 @@ class TestMapping:
 
 
 class TestSlam:
+    def test_start_pose_moves_the_whole_map(self, warehouse_run):
+        start = np.array([1.0, -2.0, 0.7])
+        plain, moved = Slam(warehouse_run.angles), Slam(warehouse_run.angles, start_pose=start)
+        for odom_pose, scan in zip(warehouse_run.odom_poses[:100], warehouse_run.scans[:100]):
+            plain.add_scan(odom_pose, scan)
+            moved.add_scan(odom_pose, scan)
+        assert len(moved.keyframe_scans) == len(moved.keyframe_poses) > 1
+        assert moved.poses[0] == pytest.approx(start)
+        # Not exactly the same, because the grid for scan matching now lies at an angle to the walls
+        assert moved.poses[:, :2] == pytest.approx(compose(start, plain.poses)[:, :2], abs=0.1)
+
     def test_corrects_the_odometry_drift(self, warehouse_run, warehouse_slam):
         poses = compose(warehouse_run.true_poses[0], warehouse_slam.poses)
         assert rms_error(warehouse_run, warehouse_run.aligned_odom_poses) > 1.0

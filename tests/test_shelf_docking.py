@@ -4,11 +4,12 @@ import numpy as np
 import pytest
 
 from isaacimi.shelf_docking import (
-    LEG_WIDTH,
     LEGS,
+    LEG_WIDTH,
     find_legs,
     find_shelf,
     in_front,
+    inside_polygon,
     is_blocked,
     to_local,
     to_world,
@@ -96,3 +97,10 @@ def test_only_things_in_the_direction_of_travel_block_the_way():
     assert is_blocked(beside, size, (0.7, 0.7), 0.4)
     assert not is_blocked(load, size, (1, 0), 0.3)
     assert not is_blocked(ahead, size, (0, 0), 0.3)
+
+
+@pytest.mark.parametrize("direction", [1, -1])
+def test_inside_polygon(direction):
+    corners = to_world((1.0, 2.0, 0.5), np.array([[1, 1], [1, -1], [-1, -1], [-1, 1]]) * [0.4, 0.5])[::direction]
+    points = to_world((1.0, 2.0, 0.5), [[0.0, 0.0], [0.39, 0.49], [0.41, 0.0], [0.0, -0.51]])
+    assert inside_polygon(points, corners).tolist() == [True, True, False, False]

@@ -34,10 +34,10 @@ def _init_ros() -> None:
 
 def pose_from_odometry(message: Odometry) -> np.ndarray:
     position, q = message.pose.pose.position, message.pose.pose.orientation
-    return np.array([position.x, position.y, _yaw(q)])
+    return np.array([position.x, position.y, yaw_of(q)])
 
 
-def _yaw(q) -> float:
+def yaw_of(q) -> float:
     return math.atan2(2 * (q.w * q.z + q.x * q.y), 1 - 2 * (q.y * q.y + q.z * q.z))
 
 
@@ -118,7 +118,7 @@ class Recorder(Node):
                 found = self._tf.lookup_transform(self.base_frame, message.header.frame_id, Time()).transform
             except TransformException:
                 return
-            self.lidar_pose = np.array([found.translation.x, found.translation.y, _yaw(found.rotation)])
+            self.lidar_pose = np.array([found.translation.x, found.translation.y, yaw_of(found.rotation)])
 
     def result(self) -> Recording:
         """The poses in the result are those of the lidar, because this is what SLAM estimates."""

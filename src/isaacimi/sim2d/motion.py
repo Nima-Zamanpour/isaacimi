@@ -82,3 +82,23 @@ class WheelOdometry:
         measured_turn = turn + distance * n.heading_bias + self._rng.normal(0.0, turn_std)
         self.pose = move(self.pose, measured_distance, measured_turn)
         return self.pose
+
+
+class OmniOdometry:
+    """Dead reckoning for a robot that can also drive sideways."""
+
+    def __init__(self, noise: OdometryNoise, rng: np.random.Generator, pose=(0.0, 0.0, 0.0)) -> None:
+        self.noise = noise
+        self.pose = np.array(pose, dtype=float)
+        self._rng = rng
+
+    def update(self, motion: np.ndarray) -> np.ndarray:
+        """Add one true motion (forwards, sideways, turn) and return it as seen by the wheel encoders."""
+        n = self.noise
+        motion = np.asarray(motion, dtype=float)
+        distance, turn = float(np.hypot(*motion[:2])), float(motion[2])
+        turn_std = np.hypot(n.turn_std * np.sqrt(abs(turn)), n.heading_std * np.sqrt(distance))
+        moved = motion[:2] * n.distance_scale + self._rng.normal(0.0, n.distance_std * np.sqrt(np.abs(motion[:2])))
+        measured = np.array([*moved, turn + distance * n.heading_bias + self._rng.normal(0.0, turn_std)])
+        self.pose = compose(self.pose, measured)
+        return measured

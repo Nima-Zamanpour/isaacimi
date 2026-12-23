@@ -1,8 +1,10 @@
 import math
 import re
+import signal
 import subprocess
 import sys
 import threading
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -10,6 +12,10 @@ from conftest import REPO_ROOT
 
 pytest.importorskip("rclpy")
 pytest.importorskip("mujoco")
+
+import rclpy  # noqa: E402
+from geometry_msgs.msg import Point32, PolygonStamped, TransformStamped  # noqa: E402
+from sensor_msgs.msg import LaserScan  # noqa: E402
 
 from isaacimi import ros_tools  # noqa: E402
 from isaacimi.mujoco_sim.runner import run_mujoco  # noqa: E402
@@ -64,3 +70,70 @@ def test_shelf_transport_node():
     assert node.returncode == 0, node.stderr
     distance = float(re.search(r"the shelf is ([\d.]+) cm", node.stderr)[1])
     assert distance < 3
+
+
+def test_load_filter_removes_only_the_load():
+    rclpy.init()
+    sys.path.insert(0, str(REPO_ROOT / "examples" / "nodes"))
+    try:
+        from load_filter_node import LoadFilter
+
+        node = LoadFilter("robot")
+        published = []
+        node.publisher = SimpleNamespace(publish=published.append)
+        mount = TransformStamped()
+        mount.header.frame_id, mount.child_frame_id = "robot/base_link", "robot/lidar"
+        mount.transform.translation.x, mount.transform.rotation.w = 0.3, 1.0
+        node.tf_buffer.set_transform_static(mount, "test")
+        # Ahead, left, behind and right of the lidar
+        ranges = [0.5, 0.4, 0.6, math.inf]
+        scan = LaserScan(angle_increment=math.pi / 2, range_min=0.1, range_max=50.0, ranges=ranges)
+        scan.header.frame_id = "robot/lidar"
+
+        load = PolygonStamped()
+        load.header.frame_id = "robot/base_link"
+        node.on_load(load)
+        node.on_scan(scan)
+        assert list(published[-1].ranges) == pytest.approx(ranges)
+
+        corners = [(0.4, 0.5), (0.4, -0.5), (-0.4, -0.5), (-0.4, 0.5)]
+        load.polygon.points = [Point32(x=x, y=y) for x, y in corners]
+        node.on_load(load)
+        node.on_scan(scan)
+        assert list(published[-1].ranges) == pytest.approx([0.5, 0.0, 0.0, math.inf])
+        node.destroy_node()
+    finally:
+        sys.path.pop(0)
+        rclpy.try_shutdown()
+
+
+def test_shelf_transport_with_slam_and_nav2(tmp_path):
+    """With drifting odometry, the robot carries a shelf to the other side of a row of shelves."""
+    examples = REPO_ROOT / "examples"
+    simulation = f"-m isaacimi.cli sim run --backend mujoco --headless {examples}/blueprints/evorobot_shelf_navigation.yaml"
+    commands = {
+        "simulation": [sys.executable, *simulation.split()],
+        "nav2": ["ros2", "launch", str(examples / "launch" / "nav2_evorobot.launch.py")],
+    }
+    logs = {name: open(tmp_path / f"{name}.txt", "w") for name in commands}
+    processes = [
+        subprocess.Popen(command, stdout=logs[name], stderr=subprocess.STDOUT) for name, command in commands.items()
+    ]
+    try:
+        node = subprocess.run(
+            [sys.executable, str(examples / "nodes" / "shelf_transport_node.py")]
+            + "--nav2 --shelf 4.57 -2.77 0 --to 4.0 4.0 0".split(),
+            capture_output=True,
+            text=True,
+            timeout=240,
+        )
+    finally:
+        for process in reversed(processes):
+            process.send_signal(signal.SIGINT)
+        for process in processes:
+            process.wait(timeout=30)
+        for log in logs.values():
+            log.close()
+    assert node.returncode == 0, node.stderr
+    distance = float(re.search(r"the shelf is ([\d.]+) cm", node.stderr)[1])
+    assert distance < 8

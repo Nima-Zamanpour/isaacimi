@@ -1,0 +1,98 @@
+# Like evorobot_shelf_transport.yaml, but the robot does not know where it is: its odometry drifts.
+# slam_toolbox corrects that, and Nav2 plans the way. Made for the MuJoCo backend:
+#
+#   python3 -m isaacimi.cli sim run examples/blueprints/evorobot_shelf_navigation.yaml --backend mujoco
+#   ros2 launch examples/launch/nav2_evorobot.launch.py
+#   python3 examples/nodes/shelf_transport_node.py --nav2 --shelf 4.57 -2.77 0 --to 4.0 4.0 0
+app:
+  headless: false
+  renderer: RayTracedLighting
+  livestream: false
+
+world:
+  stage_units_in_meters: 1.0
+  physics_dt: 0.0166
+  rendering_dt: 0.0166
+
+robot_plugins:
+  - filepath: ../plugins/mecanum_drive_plugin.py
+    classes: [MecanumDrivePlugin]
+  - filepath: ../plugins/joint_position_plugin.py
+    classes: [JointPositionPlugin]
+  - filepath: ../plugins/joint_state_publisher_plugin.py
+    classes: [JointStatePublisherPlugin]
+  - filepath: ../plugins/noisy_odometry_plugin.py
+    classes: [NoisyOdometryPlugin]
+  - filepath: ../plugins/pose_odometry_plugin.py
+    classes: [PoseOdometryPlugin]
+  - filepath: ../plugins/sensor_plugins.py
+    classes: [RTXLidarPlugin]
+  - filepath: ../plugins/static_tf_plugin.py
+    classes: [StaticTFPlugin]
+
+scene:
+  environment:
+    usd_path: ../environments/warehouse_two_shelves.usd
+    prim_path: /World/environment
+  props:
+    - name: shelf_group  # five shelves in a row, starting at x = 2.35, y = 0.23, and one on its own at x = 4.57, y = -2.77
+      usd_path: ../environments/shelf_group_light.usda
+      prim_path: /World/shelf_group
+      position: [0.8, 0.0, 0.02]
+  robots:
+    - name: evorobot
+      usd_path: ../robots/evorobot_lift.usda
+      prim_path: /World/evorobot
+      position: [1.6, -3.0, 0.02]
+      orientation: [1, 0, 0, 0]  # [w, x, y, z]
+      plugins:
+        - class: MecanumDrivePlugin
+          params:
+            wheel_links: [bl_roller_link, br_roller_link, fl_roller_link, fr_roller_link]
+
+        # The wheels hang on two swinging axles: 0 rad is raised, 1.5 rad is lowered
+        - class: JointPositionPlugin
+          params:
+            topic_name: lift_cmd
+            speed_topic: lift_cmd_speed
+            enable_topic: lift_cmd_enable
+            max_velocity: 0.4
+            start_enabled: true
+            joint_names: [base_link_2_back_pndlm_link, base_link_2_front_pndlm_link]
+
+        - class: JointStatePublisherPlugin
+          params:
+            topic_name: joint_states
+
+        # Odometry as on a real robot: it drifts
+        - class: NoisyOdometryPlugin
+          params:
+            topic_name: odom
+            odom_frame_id: evorobot/odom
+            base_frame_id: evorobot/base_link
+            noise: medium  # about 0.5 % too long, and 0.2 degrees of turn per metre
+
+        # Where the robot really is, to measure errors. Nothing uses it for driving.
+        - class: PoseOdometryPlugin
+          params:
+            topic_name: ground_truth
+            odom_frame_id: map
+            base_frame_id: evorobot/base_link
+            publish_tf: false
+
+        # In the front left corner, below the top plate, so that it sees the legs of shelves
+        - class: RTXLidarPlugin
+          params:
+            parent_prim: /World/evorobot/base_footprint/base_link
+            config: OS0_REV6_128ch10hz1024res
+            translation: [0.31, 0.18, 0.2]
+            topic_name: scan
+            frame_id: evorobot/lidar
+            data_type: LaserScan
+
+        - class: StaticTFPlugin
+          params:
+            parent_frame: evorobot/base_link
+            child_frame: evorobot/lidar
+            translation: [0.31, 0.18, 0.2]
+            rotation: [1, 0, 0, 0]

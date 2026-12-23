@@ -1,0 +1,192 @@
+# SLAM and Nav2 for an evorobot that carries shelves. <robot> is replaced with the name of the robot by the launch file.
+# The scan_filtered topic comes from load_filter_node.py.
+/**:
+  ros__parameters:
+    use_sim_time: true
+
+/**/slam_toolbox:
+  ros__parameters:
+    mode: mapping
+    use_lifecycle_manager: true
+    base_frame: <robot>/base_link
+    odom_frame: <robot>/odom
+    map_frame: map
+    scan_topic: scan_filtered
+    max_laser_range: 50.0
+    minimum_travel_distance: 0.3
+    minimum_travel_heading: 0.17
+    minimum_time_interval: 0.0
+    map_update_interval: 2.0
+    transform_publish_period: 0.05
+    resolution: 0.05
+
+/**/planner_server:
+  ros__parameters:
+    planner_plugins: [GridBased]
+    GridBased:
+      plugin: nav2_navfn_planner::NavfnPlanner
+      tolerance: 0.25
+      allow_unknown: true
+
+/**/controller_server:
+  ros__parameters:
+    controller_frequency: 20.0
+    progress_checker_plugins: [progress_checker]
+    goal_checker_plugins: [goal_checker]
+    controller_plugins: [FollowPath]
+    progress_checker:
+      plugin: nav2_controller::SimpleProgressChecker
+      required_movement_radius: 0.2
+      movement_time_allowance: 15.0
+    goal_checker:
+      plugin: nav2_controller::SimpleGoalChecker
+      # The shelf transport node drives the last centimetres itself
+      xy_goal_tolerance: 0.1
+      yaw_goal_tolerance: 0.1
+    # Tries out many random ways to follow the path. It can drive in every direction and knows the shape of the load.
+    FollowPath:
+      plugin: nav2_mppi_controller::MPPIController
+      motion_model: Omni
+      time_steps: 56
+      model_dt: 0.05
+      batch_size: 1000
+      vx_max: 0.6
+      vx_min: -0.6
+      vy_max: 0.6
+      wz_max: 0.8
+      # More than the drive of the robot really does (0.5 m/s^2). With such a low limit, all tries would be nearly the
+      # same, and the robot would find out too late how to brake for its goal.
+      ax_max: 2.0
+      ax_min: -2.0
+      ay_max: 2.0
+      ay_min: -2.0
+      az_max: 2.5
+      vx_std: 0.2
+      vy_std: 0.2
+      wz_std: 0.3
+      prune_distance: 1.7
+      transform_tolerance: 0.5
+      temperature: 0.3
+      gamma: 0.015
+      critics: [ConstraintCritic, CostCritic, GoalCritic, GoalAngleCritic, PathAlignCritic, PathFollowCritic, TwirlingCritic]
+      ConstraintCritic: {enabled: true, cost_power: 1, cost_weight: 4.0}
+      CostCritic:
+        enabled: true
+        cost_power: 1
+        cost_weight: 3.81
+        consider_footprint: true
+        collision_cost: 1000000.0
+        critical_cost: 300.0
+        near_goal_distance: 1.0
+        trajectory_point_step: 2
+      GoalCritic: {enabled: true, cost_power: 1, cost_weight: 5.0, threshold_to_consider: 1.4}
+      GoalAngleCritic: {enabled: true, cost_power: 1, cost_weight: 3.0, threshold_to_consider: 0.8}
+      PathAlignCritic:
+        enabled: true
+        cost_power: 1
+        cost_weight: 14.0
+        max_path_occupancy_ratio: 0.05
+        trajectory_point_step: 4
+        threshold_to_consider: 0.5
+        offset_from_furthest: 20
+      PathFollowCritic:
+        enabled: true
+        cost_power: 1
+        cost_weight: 5.0
+        offset_from_furthest: 5
+        threshold_to_consider: 1.4
+      TwirlingCritic: {enabled: true, twirling_cost_power: 1, twirling_cost_weight: 10.0}
+
+/**/behavior_server:
+  ros__parameters:
+    behavior_plugins: [spin, backup, drive_on_heading, wait]
+    spin: {plugin: nav2_behaviors::Spin}
+    backup: {plugin: nav2_behaviors::BackUp}
+    drive_on_heading: {plugin: nav2_behaviors::DriveOnHeading}
+    wait: {plugin: nav2_behaviors::Wait}
+    local_frame: <robot>/odom
+    global_frame: map
+    robot_base_frame: <robot>/base_link
+    transform_tolerance: 0.5
+
+/**/bt_navigator:
+  ros__parameters:
+    global_frame: map
+    robot_base_frame: <robot>/base_link
+    odom_topic: odom
+    transform_tolerance: 0.5
+
+/**/local_costmap/local_costmap:
+  ros__parameters:
+    global_frame: <robot>/odom
+    robot_base_frame: <robot>/base_link
+    rolling_window: true
+    width: 5
+    height: 5
+    resolution: 0.05
+    update_frequency: 5.0
+    publish_frequency: 2.0
+    transform_tolerance: 0.5
+    footprint: "[[0.39, 0.25], [0.39, -0.25], [-0.39, -0.25], [-0.39, 0.25]]"  # larger with a shelf
+    footprint_padding: 0.03
+    plugins: [obstacle_layer, keepout_filter, inflation_layer]
+    obstacle_layer:
+      plugin: nav2_costmap_2d::ObstacleLayer
+      observation_sources: scan
+      scan:
+        topic: /<robot>/scan_filtered
+        data_type: LaserScan
+        obstacle_max_range: 8.0
+        raytrace_max_range: 10.0
+        inf_is_valid: true
+        # The floor is far below the lidar, so everything it sees is an obstacle
+        min_obstacle_height: 0.0
+        max_obstacle_height: 2.0
+    # Before the inflation, so that the robot keeps its distance from these areas as well
+    keepout_filter:
+      plugin: nav2_costmap_2d::KeepoutFilter
+      enabled: true
+      filter_info_topic: /<robot>/keepout_info
+      transform_tolerance: 0.5
+    inflation_layer:
+      plugin: nav2_costmap_2d::InflationLayer
+      inflation_radius: 0.9
+      cost_scaling_factor: 3.0
+
+/**/global_costmap/global_costmap:
+  ros__parameters:
+    global_frame: map
+    robot_base_frame: <robot>/base_link
+    resolution: 0.05
+    update_frequency: 2.0
+    publish_frequency: 1.0
+    transform_tolerance: 0.5
+    footprint: "[[0.39, 0.25], [0.39, -0.25], [-0.39, -0.25], [-0.39, 0.25]]"  # larger with a shelf
+    footprint_padding: 0.03
+    plugins: [static_layer, obstacle_layer, keepout_filter, inflation_layer]
+    static_layer:
+      plugin: nav2_costmap_2d::StaticLayer
+      map_topic: /<robot>/map
+      map_subscribe_transient_local: true
+    obstacle_layer:
+      plugin: nav2_costmap_2d::ObstacleLayer
+      observation_sources: scan
+      scan:
+        topic: /<robot>/scan_filtered
+        data_type: LaserScan
+        obstacle_max_range: 8.0
+        raytrace_max_range: 10.0
+        inf_is_valid: true
+        # The floor is far below the lidar, so everything it sees is an obstacle
+        min_obstacle_height: 0.0
+        max_obstacle_height: 2.0
+    # Before the inflation, so that the robot keeps its distance from these areas as well
+    keepout_filter:
+      plugin: nav2_costmap_2d::KeepoutFilter
+      enabled: true
+      filter_info_topic: /<robot>/keepout_info
+      transform_tolerance: 0.5
+    inflation_layer:
+      plugin: nav2_costmap_2d::InflationLayer
+      inflation_radius: 0.9
+      cost_scaling_factor: 3.0

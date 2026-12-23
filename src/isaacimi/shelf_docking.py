@@ -97,6 +97,14 @@ def in_front(shelf, distance: float) -> np.ndarray:
     return compose(np.asarray(shelf, dtype=float), np.array([-distance, 0.0, 0.0]))
 
 
+def inside_polygon(points: np.ndarray, corners: np.ndarray) -> np.ndarray:
+    """Which of the (N, 2) points lie inside a convex polygon, whose corners go around in either direction."""
+    edges = np.roll(corners, -1, axis=0) - corners
+    offsets = points[:, None] - corners[None]
+    sides = edges[:, 0] * offsets[..., 1] - edges[:, 1] * offsets[..., 0]
+    return (sides >= 0).all(axis=1) | (sides <= 0).all(axis=1)
+
+
 def is_blocked(points: np.ndarray, half_size, direction, distance: float, margin: float = 0.03) -> bool:
     """Whether something is in the way of a rectangle that moves straight ahead.
 

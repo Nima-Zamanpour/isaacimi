@@ -1,0 +1,738 @@
+#usda 1.0
+(
+    defaultPrim = "Root"
+    doc = """The shelves of shelf_group.usd with realistic masses: 15 kg for a shelf and 2 kg for an empty bin.
+The colours are for simulators that cannot show the original materials.
+Without given masses, simulators treat the bins as solid blocks of about 50 kg."""
+    metersPerUnit = 0.01
+    upAxis = "Z"
+)
+
+def Xform "Root" (
+    prepend references = @./shelf_group.usd@
+)
+{
+    over "shelf_group"
+    {
+        over "shelf_with_bins_05"
+        {
+            over "Shelve_complete_v8"
+            {
+                over "Shelve_complete_v8"
+                {
+                    over "Shelve_complete_v7"
+                    {
+                        over "node_"
+                        {
+                            over "mesh_" (
+                                prepend apiSchemas = ["PhysicsMassAPI"]
+                            )
+                            {
+                                float physics:mass = 15
+                                color3f[] primvars:displayColor = [(0.62, 0.65, 0.68)]
+                            }
+                        }
+                    }
+                }
+            }
+            over "euro_bin_01"
+            {
+                over "euro_bin"
+                {
+                    over "node_"
+                    {
+                        over "mesh_" (
+                            prepend apiSchemas = ["PhysicsMassAPI"]
+                        )
+                        {
+                            float physics:mass = 2
+                            color3f[] primvars:displayColor = [(0.85, 0.25, 0.06)]
+                        }
+                    }
+                }
+            }
+            over "euro_bin"
+            {
+                over "euro_bin"
+                {
+                    over "node_"
+                    {
+                        over "mesh_" (
+                            prepend apiSchemas = ["PhysicsMassAPI"]
+                        )
+                        {
+                            float physics:mass = 2
+                            color3f[] primvars:displayColor = [(0.85, 0.25, 0.06)]
+                        }
+                    }
+                }
+            }
+            over "euro_bin_02"
+            {
+                over "euro_bin"
+                {
+                    over "node_"
+                    {
+                        over "mesh_" (
+                            prepend apiSchemas = ["PhysicsMassAPI"]
+                        )
+                        {
+                            float physics:mass = 2
+                            color3f[] primvars:displayColor = [(0.85, 0.25, 0.06)]
+                        }
+                    }
+                }
+            }
+            over "euro_bin_03"
+            {
+                over "euro_bin"
+                {
+                    over "node_"
+                    {
+                        over "mesh_" (
+                            prepend apiSchemas = ["PhysicsMassAPI"]
+                        )
+                        {
+                            float physics:mass = 2
+                            color3f[] primvars:displayColor = [(0.85, 0.25, 0.06)]
+                        }
+                    }
+                }
+            }
+            over "euro_bin_04"
+            {
+                over "euro_bin"
+                {
+                    over "node_"
+                    {
+                        over "mesh_" (
+                            prepend apiSchemas = ["PhysicsMassAPI"]
+                        )
+                        {
+                            float physics:mass = 2
+                            color3f[] primvars:displayColor = [(0.85, 0.25, 0.06)]
+                        }
+                    }
+                }
+            }
+            over "euro_bin_05"
+            {
+                over "euro_bin"
+                {
+                    over "node_"
+                    {
+                        over "mesh_" (
+                            prepend apiSchemas = ["PhysicsMassAPI"]
+                        )
+                        {
+                            float physics:mass = 2
+                            color3f[] primvars:displayColor = [(0.85, 0.25, 0.06)]
+                        }
+                    }
+                }
+            }
+        }
+        over "shelf_with_bins_04"
+        {
+            over "shelf_with_bins"
+            {
+                over "Shelve_complete_v8"
+                {
+                    over "Shelve_complete_v8"
+                    {
+                        over "Shelve_complete_v7"
+                        {
+                            over "node_"
+                            {
+                                over "mesh_" (
+                                    prepend apiSchemas = ["PhysicsMassAPI"]
+                                )
+                                {
+                                    float physics:mass = 15
+                                    color3f[] primvars:displayColor = [(0.62, 0.65, 0.68)]
+                                }
+                            }
+                        }
+                    }
+                }
+                over "euro_bin_01"
+                {
+                    over "euro_bin"
+                    {
+                        over "node_"
+                        {
+                            over "mesh_" (
+                                prepend apiSchemas = ["PhysicsMassAPI"]
+                            )
+                            {
+                                float physics:mass = 2
+                                color3f[] primvars:displayColor = [(0.85, 0.25, 0.06)]
+                            }
+                        }
+                    }
+                }
+                over "euro_bin"
+                {
+                    over "euro_bin"
+                    {
+                        over "node_"
+                        {
+                            over "mesh_" (
+                                prepend apiSchemas = ["PhysicsMassAPI"]
+                            )
+                            {
+                                float physics:mass = 2
+                                color3f[] primvars:displayColor = [(0.85, 0.25, 0.06)]
+                            }
+                        }
+                    }
+                }
+                over "euro_bin_02"
+                {
+                    over "euro_bin"
+                    {
+                        over "node_"
+                        {
+                            over "mesh_" (
+                                prepend apiSchemas = ["PhysicsMassAPI"]
+                            )
+                            {
+                                float physics:mass = 2
+                                color3f[] primvars:displayColor = [(0.85, 0.25, 0.06)]
+                            }
+                        }
+                    }
+                }
+                over "euro_bin_03"
+                {
+                    over "euro_bin"
+                    {
+                        over "node_"
+                        {
+                            over "mesh_" (
+                                prepend apiSchemas = ["PhysicsMassAPI"]
+                            )
+                            {
+                                float physics:mass = 2
+                                color3f[] primvars:displayColor = [(0.85, 0.25, 0.06)]
+                            }
+                        }
+                    }
+                }
+                over "euro_bin_04"
+                {
+                    over "euro_bin"
+                    {
+                        over "node_"
+                        {
+                            over "mesh_" (
+                                prepend apiSchemas = ["PhysicsMassAPI"]
+                            )
+                            {
+                                float physics:mass = 2
+                                color3f[] primvars:displayColor = [(0.85, 0.25, 0.06)]
+                            }
+                        }
+                    }
+                }
+                over "euro_bin_05"
+                {
+                    over "euro_bin"
+                    {
+                        over "node_"
+                        {
+                            over "mesh_" (
+                                prepend apiSchemas = ["PhysicsMassAPI"]
+                            )
+                            {
+                                float physics:mass = 2
+                                color3f[] primvars:displayColor = [(0.85, 0.25, 0.06)]
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        over "shelf_with_bins_03"
+        {
+            over "shelf_with_bins"
+            {
+                over "Shelve_complete_v8"
+                {
+                    over "Shelve_complete_v8"
+                    {
+                        over "Shelve_complete_v7"
+                        {
+                            over "node_"
+                            {
+                                over "mesh_" (
+                                    prepend apiSchemas = ["PhysicsMassAPI"]
+                                )
+                                {
+                                    float physics:mass = 15
+                                    color3f[] primvars:displayColor = [(0.62, 0.65, 0.68)]
+                                }
+                            }
+                        }
+                    }
+                }
+                over "euro_bin_01"
+                {
+                    over "euro_bin"
+                    {
+                        over "node_"
+                        {
+                            over "mesh_" (
+                                prepend apiSchemas = ["PhysicsMassAPI"]
+                            )
+                            {
+                                float physics:mass = 2
+                                color3f[] primvars:displayColor = [(0.85, 0.25, 0.06)]
+                            }
+                        }
+                    }
+                }
+                over "euro_bin"
+                {
+                    over "euro_bin"
+                    {
+                        over "node_"
+                        {
+                            over "mesh_" (
+                                prepend apiSchemas = ["PhysicsMassAPI"]
+                            )
+                            {
+                                float physics:mass = 2
+                                color3f[] primvars:displayColor = [(0.85, 0.25, 0.06)]
+                            }
+                        }
+                    }
+                }
+                over "euro_bin_02"
+                {
+                    over "euro_bin"
+                    {
+                        over "node_"
+                        {
+                            over "mesh_" (
+                                prepend apiSchemas = ["PhysicsMassAPI"]
+                            )
+                            {
+                                float physics:mass = 2
+                                color3f[] primvars:displayColor = [(0.85, 0.25, 0.06)]
+                            }
+                        }
+                    }
+                }
+                over "euro_bin_03"
+                {
+                    over "euro_bin"
+                    {
+                        over "node_"
+                        {
+                            over "mesh_" (
+                                prepend apiSchemas = ["PhysicsMassAPI"]
+                            )
+                            {
+                                float physics:mass = 2
+                                color3f[] primvars:displayColor = [(0.85, 0.25, 0.06)]
+                            }
+                        }
+                    }
+                }
+                over "euro_bin_04"
+                {
+                    over "euro_bin"
+                    {
+                        over "node_"
+                        {
+                            over "mesh_" (
+                                prepend apiSchemas = ["PhysicsMassAPI"]
+                            )
+                            {
+                                float physics:mass = 2
+                                color3f[] primvars:displayColor = [(0.85, 0.25, 0.06)]
+                            }
+                        }
+                    }
+                }
+                over "euro_bin_05"
+                {
+                    over "euro_bin"
+                    {
+                        over "node_"
+                        {
+                            over "mesh_" (
+                                prepend apiSchemas = ["PhysicsMassAPI"]
+                            )
+                            {
+                                float physics:mass = 2
+                                color3f[] primvars:displayColor = [(0.85, 0.25, 0.06)]
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        over "shelf_with_bins_02"
+        {
+            over "shelf_with_bins"
+            {
+                over "Shelve_complete_v8"
+                {
+                    over "Shelve_complete_v8"
+                    {
+                        over "Shelve_complete_v7"
+                        {
+                            over "node_"
+                            {
+                                over "mesh_" (
+                                    prepend apiSchemas = ["PhysicsMassAPI"]
+                                )
+                                {
+                                    float physics:mass = 15
+                                    color3f[] primvars:displayColor = [(0.62, 0.65, 0.68)]
+                                }
+                            }
+                        }
+                    }
+                }
+                over "euro_bin_01"
+                {
+                    over "euro_bin"
+                    {
+                        over "node_"
+                        {
+                            over "mesh_" (
+                                prepend apiSchemas = ["PhysicsMassAPI"]
+                            )
+                            {
+                                float physics:mass = 2
+                                color3f[] primvars:displayColor = [(0.85, 0.25, 0.06)]
+                            }
+                        }
+                    }
+                }
+                over "euro_bin"
+                {
+                    over "euro_bin"
+                    {
+                        over "node_"
+                        {
+                            over "mesh_" (
+                                prepend apiSchemas = ["PhysicsMassAPI"]
+                            )
+                            {
+                                float physics:mass = 2
+                                color3f[] primvars:displayColor = [(0.85, 0.25, 0.06)]
+                            }
+                        }
+                    }
+                }
+                over "euro_bin_02"
+                {
+                    over "euro_bin"
+                    {
+                        over "node_"
+                        {
+                            over "mesh_" (
+                                prepend apiSchemas = ["PhysicsMassAPI"]
+                            )
+                            {
+                                float physics:mass = 2
+                                color3f[] primvars:displayColor = [(0.85, 0.25, 0.06)]
+                            }
+                        }
+                    }
+                }
+                over "euro_bin_03"
+                {
+                    over "euro_bin"
+                    {
+                        over "node_"
+                        {
+                            over "mesh_" (
+                                prepend apiSchemas = ["PhysicsMassAPI"]
+                            )
+                            {
+                                float physics:mass = 2
+                                color3f[] primvars:displayColor = [(0.85, 0.25, 0.06)]
+                            }
+                        }
+                    }
+                }
+                over "euro_bin_04"
+                {
+                    over "euro_bin"
+                    {
+                        over "node_"
+                        {
+                            over "mesh_" (
+                                prepend apiSchemas = ["PhysicsMassAPI"]
+                            )
+                            {
+                                float physics:mass = 2
+                                color3f[] primvars:displayColor = [(0.85, 0.25, 0.06)]
+                            }
+                        }
+                    }
+                }
+                over "euro_bin_05"
+                {
+                    over "euro_bin"
+                    {
+                        over "node_"
+                        {
+                            over "mesh_" (
+                                prepend apiSchemas = ["PhysicsMassAPI"]
+                            )
+                            {
+                                float physics:mass = 2
+                                color3f[] primvars:displayColor = [(0.85, 0.25, 0.06)]
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        over "shelf_with_bins_01"
+        {
+            over "shelf_with_bins"
+            {
+                over "Shelve_complete_v8"
+                {
+                    over "Shelve_complete_v8"
+                    {
+                        over "Shelve_complete_v7"
+                        {
+                            over "node_"
+                            {
+                                over "mesh_" (
+                                    prepend apiSchemas = ["PhysicsMassAPI"]
+                                )
+                                {
+                                    float physics:mass = 15
+                                    color3f[] primvars:displayColor = [(0.62, 0.65, 0.68)]
+                                }
+                            }
+                        }
+                    }
+                }
+                over "euro_bin_01"
+                {
+                    over "euro_bin"
+                    {
+                        over "node_"
+                        {
+                            over "mesh_" (
+                                prepend apiSchemas = ["PhysicsMassAPI"]
+                            )
+                            {
+                                float physics:mass = 2
+                                color3f[] primvars:displayColor = [(0.85, 0.25, 0.06)]
+                            }
+                        }
+                    }
+                }
+                over "euro_bin"
+                {
+                    over "euro_bin"
+                    {
+                        over "node_"
+                        {
+                            over "mesh_" (
+                                prepend apiSchemas = ["PhysicsMassAPI"]
+                            )
+                            {
+                                float physics:mass = 2
+                                color3f[] primvars:displayColor = [(0.85, 0.25, 0.06)]
+                            }
+                        }
+                    }
+                }
+                over "euro_bin_02"
+                {
+                    over "euro_bin"
+                    {
+                        over "node_"
+                        {
+                            over "mesh_" (
+                                prepend apiSchemas = ["PhysicsMassAPI"]
+                            )
+                            {
+                                float physics:mass = 2
+                                color3f[] primvars:displayColor = [(0.85, 0.25, 0.06)]
+                            }
+                        }
+                    }
+                }
+                over "euro_bin_03"
+                {
+                    over "euro_bin"
+                    {
+                        over "node_"
+                        {
+                            over "mesh_" (
+                                prepend apiSchemas = ["PhysicsMassAPI"]
+                            )
+                            {
+                                float physics:mass = 2
+                                color3f[] primvars:displayColor = [(0.85, 0.25, 0.06)]
+                            }
+                        }
+                    }
+                }
+                over "euro_bin_04"
+                {
+                    over "euro_bin"
+                    {
+                        over "node_"
+                        {
+                            over "mesh_" (
+                                prepend apiSchemas = ["PhysicsMassAPI"]
+                            )
+                            {
+                                float physics:mass = 2
+                                color3f[] primvars:displayColor = [(0.85, 0.25, 0.06)]
+                            }
+                        }
+                    }
+                }
+                over "euro_bin_05"
+                {
+                    over "euro_bin"
+                    {
+                        over "node_"
+                        {
+                            over "mesh_" (
+                                prepend apiSchemas = ["PhysicsMassAPI"]
+                            )
+                            {
+                                float physics:mass = 2
+                                color3f[] primvars:displayColor = [(0.85, 0.25, 0.06)]
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        over "shelf_with_bins"
+        {
+            over "Shelve_complete_v8"
+            {
+                over "Shelve_complete_v8"
+                {
+                    over "Shelve_complete_v7"
+                    {
+                        over "node_"
+                        {
+                            over "mesh_" (
+                                prepend apiSchemas = ["PhysicsMassAPI"]
+                            )
+                            {
+                                float physics:mass = 15
+                                color3f[] primvars:displayColor = [(0.62, 0.65, 0.68)]
+                            }
+                        }
+                    }
+                }
+            }
+            over "euro_bin_01"
+            {
+                over "euro_bin"
+                {
+                    over "node_"
+                    {
+                        over "mesh_" (
+                            prepend apiSchemas = ["PhysicsMassAPI"]
+                        )
+                        {
+                            float physics:mass = 2
+                            color3f[] primvars:displayColor = [(0.85, 0.25, 0.06)]
+                        }
+                    }
+                }
+            }
+            over "euro_bin"
+            {
+                over "euro_bin"
+                {
+                    over "node_"
+                    {
+                        over "mesh_" (
+                            prepend apiSchemas = ["PhysicsMassAPI"]
+                        )
+                        {
+                            float physics:mass = 2
+                            color3f[] primvars:displayColor = [(0.85, 0.25, 0.06)]
+                        }
+                    }
+                }
+            }
+            over "euro_bin_02"
+            {
+                over "euro_bin"
+                {
+                    over "node_"
+                    {
+                        over "mesh_" (
+                            prepend apiSchemas = ["PhysicsMassAPI"]
+                        )
+                        {
+                            float physics:mass = 2
+                            color3f[] primvars:displayColor = [(0.85, 0.25, 0.06)]
+                        }
+                    }
+                }
+            }
+            over "euro_bin_03"
+            {
+                over "euro_bin"
+                {
+                    over "node_"
+                    {
+                        over "mesh_" (
+                            prepend apiSchemas = ["PhysicsMassAPI"]
+                        )
+                        {
+                            float physics:mass = 2
+                            color3f[] primvars:displayColor = [(0.85, 0.25, 0.06)]
+                        }
+                    }
+                }
+            }
+            over "euro_bin_04"
+            {
+                over "euro_bin"
+                {
+                    over "node_"
+                    {
+                        over "mesh_" (
+                            prepend apiSchemas = ["PhysicsMassAPI"]
+                        )
+                        {
+                            float physics:mass = 2
+                            color3f[] primvars:displayColor = [(0.85, 0.25, 0.06)]
+                        }
+                    }
+                }
+            }
+            over "euro_bin_05"
+            {
+                over "euro_bin"
+                {
+                    over "node_"
+                    {
+                        over "mesh_" (
+                            prepend apiSchemas = ["PhysicsMassAPI"]
+                        )
+                        {
+                            float physics:mass = 2
+                            color3f[] primvars:displayColor = [(0.85, 0.25, 0.06)]
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

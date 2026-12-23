@@ -1,0 +1,184 @@
+"""A robot in MuJoCo that plugins can use like the ``ImiRobot`` of Isaac Sim."""
+
+from __future__ import annotations
+
+import mujoco
+import numpy as np
+
+from .usd_import import RobotModel
+
+
+class MujocoRobot:
+    """Offers the parts of Isaac Sim's ``Robot`` that plugins use, plus access to the poses of its links.
+
+    Orientations are quaternions [w, x, y, z], joint angles are in radians.
+    """
+
+    def __init__(
+        self, model: mujoco.MjModel, data: mujoco.MjData, info: RobotModel, step_time: float = 1 / 60
+    ) -> None:
+        self._model, self._data = model, data
+        self.name = info.name
+        self.prim_path = info.prim_path
+        self.state: dict = {}  # shared between plugins, e.g. for the battery level
+        self.dof_names = list(info.dof_names)
+
+        self._step_time = step_time  # between two calls of a plugin
+        self._root_to_prim = info.root_to_prim
+        root = model.body(info.root_body)
+        self._root_id = root.id
+        self._free_qpos = int(model.jnt_qposadr[root.jntadr[0]])
+        self._free_qvel = int(model.jnt_dofadr[root.jntadr[0]])
+
+        actuators = [i for i in range(model.nu) if model.actuator(i).name.startswith(info.prim_path + "/")]
+        joints = model.actuator_trnid[actuators, 0] if actuators else np.empty(0, dtype=int)
+        self._actuators = np.array(actuators, dtype=int)
+        self._qpos, self._qvel = model.jnt_qposadr[joints], model.jnt_dofadr[joints]
+        self._position_targets = np.zeros(self.num_dof)
+        self._velocity_targets = np.zeros(self.num_dof)
+
+    # Pose of the robot and its links
+
+    def get_world_pose(self) -> tuple[np.ndarray, np.ndarray]:
+        """Position and orientation of the robot prim."""
+        pose = self._free_pose() @ self._root_to_prim
+        return pose[:3, 3].copy(), _to_quaternion(pose[:3, :3])
+
+    def set_world_pose(self, position=None, orientation=None) -> None:
+        """Move the robot instantly. Its velocity does not change."""
+        old_position, old_orientation = self.get_world_pose()
+        pose = _to_matrix(
+            old_position if position is None else position, old_orientation if orientation is None else orientation
+        ) @ np.linalg.inv(self._root_to_prim)
+        self._data.qpos[self._free_qpos : self._free_qpos + 3] = pose[:3, 3]
+        self._data.qpos[self._free_qpos + 3 : self._free_qpos + 7] = _to_quaternion(pose[:3, :3])
+
+    def get_prim_pose(self, prim_path: str) -> tuple[np.ndarray, np.ndarray]:
+        """Position and orientation of a link of the robot or of a frame on it, given by its prim path."""
+        kind, index = find_frame(self._model, prim_path)
+        if kind == mujoco.mjtObj.mjOBJ_BODY:
+            return self._data.xpos[index].copy(), self._data.xquat[index].copy()
+        return self._data.site_xpos[index].copy(), _to_quaternion(self._data.site_xmat[index])
+
+    def get_linear_velocity(self) -> np.ndarray:
+        """Velocity of the root link in world coordinates."""
+        return self._data.qvel[self._free_qvel : self._free_qvel + 3].copy()
+
+    def set_linear_velocity(self, velocity) -> None:
+        self._data.qvel[self._free_qvel : self._free_qvel + 3] = velocity
+
+    def get_angular_velocity(self) -> np.ndarray:
+        """Angular velocity of the root link in world coordinates."""
+        return self._free_pose()[:3, :3] @ self._data.qvel[self._free_qvel + 3 : self._free_qvel + 6]
+
+    def set_angular_velocity(self, velocity) -> None:
+        local = self._free_pose()[:3, :3].T @ np.asarray(velocity, dtype=float)
+        self._data.qvel[self._free_qvel + 3 : self._free_qvel + 6] = local
+
+    def drive_base(self, velocity, max_force: float, max_torque: float) -> None:
+        """Push the root link towards a velocity (forwards, sideways, turning), for the duration of the next step.
+
+        This stands in for wheels that can drive in every direction. As with real wheels, the force is limited, so
+        the robot can carry things but cannot drive through them. ``make_frictionless`` its wheels first.
+        """
+        forwards, sideways, turning = velocity
+        x_axis = self._free_pose()[:2, 0]
+        x_axis = x_axis / np.linalg.norm(x_axis)
+        wanted = forwards * x_axis + sideways * np.array([-x_axis[1], x_axis[0]])
+        # A gain that removes a third of the error per step is stable, whether the robot is loaded or not
+        gains = self._model.dof_M0[[self._free_qvel, self._free_qvel + 5]] / (3 * self._step_time)
+        force = gains[0] * (wanted - self.get_linear_velocity()[:2])
+        force *= min(1.0, max_force / max(float(np.linalg.norm(force)), 1e-9))
+        torque = gains[1] * (turning - self.get_angular_velocity()[2])
+        self._data.xfrc_applied[self._root_id] = [*force, 0, 0, 0, np.clip(torque, -max_torque, max_torque)]
+
+    def make_frictionless(self, link_names) -> None:
+        """Let links slide freely, given their names, e.g. ``bl_roller_link``."""
+        for name in link_names:
+            matches = [i for i in range(self._model.nbody) if self._is_own_link(i, name)]
+            if not matches:
+                raise ValueError(f"Robot '{self.name}' has no link '{name}'")
+            for body in matches:
+                first = self._model.body_geomadr[body]
+                self._model.geom_friction[first : first + self._model.body_geomnum[body]] = [1e-5, 0, 0]
+
+    def _is_own_link(self, body: int, name: str) -> bool:
+        path = self._model.body(body).name
+        return path.startswith(self.prim_path + "/") and path.endswith("/" + name)
+
+    def _free_pose(self) -> np.ndarray:
+        start = self._free_qpos
+        return _to_matrix(self._data.qpos[start : start + 3], self._data.qpos[start + 3 : start + 7])
+
+    # Joints
+
+    @property
+    def num_dof(self) -> int:
+        """Number of joints. The free movement of the robot does not count."""
+        return len(self.dof_names)
+
+    def get_dof_index(self, dof_name: str) -> int:
+        if dof_name not in self.dof_names:
+            raise ValueError(f"Robot '{self.name}' has no joint '{dof_name}'. It has: {', '.join(self.dof_names)}")
+        return self.dof_names.index(dof_name)
+
+    def get_joint_positions(self) -> np.ndarray:
+        return self._data.qpos[self._qpos].copy()
+
+    def set_joint_positions(self, positions) -> None:
+        """Move the joints instantly and hold them there."""
+        self._data.qpos[self._qpos] = positions
+        self.set_joint_targets(positions=positions)
+
+    def get_joint_velocities(self) -> np.ndarray:
+        return self._data.qvel[self._qvel].copy()
+
+    def set_joint_velocities(self, velocities) -> None:
+        """Set the speed of the joints instantly and hold it."""
+        self._data.qvel[self._qvel] = velocities
+        self.set_joint_targets(velocities=velocities)
+
+    def set_joint_targets(self, positions=None, velocities=None) -> None:
+        """Set what the motors of all joints aim for. How hard they try is set by the drives in the USD file."""
+        if positions is not None:
+            self._position_targets[:] = positions
+        if velocities is not None:
+            self._velocity_targets[:] = velocities
+        stiffness, damping = -self._model.actuator_biasprm[self._actuators, 1:3].T
+        self._data.ctrl[self._actuators] = stiffness * self._position_targets + damping * self._velocity_targets
+
+
+def find_frame(model: mujoco.MjModel, prim_path: str) -> tuple[mujoco.mjtObj, int]:
+    """Find a link or frame by its prim path. Isaac Sim accepts paths without the leading slash, so this does too."""
+    path = "/" + prim_path.strip("/")
+    for kind in (mujoco.mjtObj.mjOBJ_BODY, mujoco.mjtObj.mjOBJ_SITE):
+        index = mujoco.mj_name2id(model, kind, path)
+        if index >= 0:
+            return kind, index
+    # A robot file with an extra level, such as evorobot_v1.usd, has /World/evorobot/evorobot/base_footprint instead of
+    # /World/evorobot/base_footprint. Accept the short form if only one frame fits.
+    parts = path.split("/")
+    robot, rest = "/".join(parts[:3]) + "/", "/" + "/".join(parts[3:])
+    if len(parts) > 3:
+        matches = [(mujoco.mjtObj.mjOBJ_BODY, i) for i in range(model.nbody)]
+        matches += [(mujoco.mjtObj.mjOBJ_SITE, i) for i in range(model.nsite)]
+        names = ((kind, i, mujoco.mj_id2name(model, kind, i) or "") for kind, i in matches)
+        matches = [(kind, i) for kind, i, name in names if name.startswith(robot) and name.endswith(rest)]
+        if len(matches) == 1:
+            return matches[0]
+    raise ValueError(f"No robot has a link or frame called '{path}'")
+
+
+def _to_quaternion(rotation: np.ndarray) -> np.ndarray:
+    quaternion = np.empty(4)
+    mujoco.mju_mat2Quat(quaternion, np.asarray(rotation, dtype=float).ravel())
+    return quaternion
+
+
+def _to_matrix(position, orientation) -> np.ndarray:
+    rotation = np.empty(9)
+    orientation = np.asarray(orientation, dtype=float)
+    mujoco.mju_quat2Mat(rotation, orientation / np.linalg.norm(orientation))
+    pose = np.eye(4)
+    pose[:3, :3], pose[:3, 3] = rotation.reshape(3, 3), position
+    return pose

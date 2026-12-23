@@ -28,3 +28,20 @@ jobs:
 
       - name: Validate example blueprints
         run: python -m isaacimi.cli sim validate examples/blueprints/*.yaml
+
+  mujoco:
+    name: Test the MuJoCo simulator
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"   # the Python version of ROS 2 Jazzy, MuJoCo needs at least 3.11
+          cache: pip
+
+      - name: Install
+        run: pip install -e ".[test,mujoco]"
+
+      - name: Test
+        run: pytest -v tests/test_mujoco_sim.py

@@ -1,9 +1,11 @@
 from __future__ import annotations
 
-from typing import Optional
+from typing import TYPE_CHECKING, Optional
 
 from isaacimi.robot_plugin import ImiRobotPlugin
-from isaacimi.imi_robot import ImiRobot
+
+if TYPE_CHECKING:
+    from isaacimi.imi_robot import ImiRobot
 
 
 class BatteryPlugin(ImiRobotPlugin):

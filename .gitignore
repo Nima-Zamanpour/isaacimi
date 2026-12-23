@@ -21,3 +21,6 @@ _isaac_sim
 *.swp
 .DS_Store
 Thumbs.db
+
+# MuJoCo warnings
+MUJOCO_LOG.TXT

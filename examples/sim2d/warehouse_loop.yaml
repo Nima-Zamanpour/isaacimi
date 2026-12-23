@@ -1,0 +1,32 @@
+# A drive through all aisles that ends where it started, so that a SLAM method can close the loop.
+#
+#   python -m isaacimi.cli sim2d run examples/sim2d/warehouse_loop.yaml -o warehouse_loop.npz --plot warehouse_loop.png
+
+map: ../maps/warehouse_2d.yaml   # any map saved by map_saver_cli works
+start: [2.0, 2.0, 0.0]           # x, y [m], yaw [deg]
+waypoints:                       # x, y [m]
+  - [21.0, 2.0]
+  - [21.0, 6.0]
+  - [12.0, 6.0]
+  - [12.0, 10.0]
+  - [21.0, 10.0]
+  - [21.0, 14.0]
+  - [3.0, 14.0]
+  - [2.5, 10.0]
+  - [2.5, 2.0]
+  - [10.0, 2.0]                  # drives over the start again
+
+odometry_noise: medium           # none, low, medium or high
+seed: 0
+scan_period: 0.1                 # s
+
+robot:
+  radius: 0.3                    # m
+  max_speed: 1.0                 # m/s
+  max_turn_rate: 1.0             # rad/s
+
+lidar:
+  num_beams: 360
+  max_range: 12.0                # m
+  range_std: 0.01                # m
+  dropout: 0.01                  # share of beams without a return

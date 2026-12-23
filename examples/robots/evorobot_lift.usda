@@ -1,0 +1,42 @@
+#usda 1.0
+(
+    defaultPrim = "evorobot"
+    doc = """The evorobot with the full travel of its lift. The wheels hang on two axles that swing by up to 90 degrees:
+at 0 the robot is raised, at 1.5 rad it is 5.6 cm lower and fits under the shelves of shelf_group.usd.
+The original collision box is narrower than the robot, so a shelf would tip over its edge. The plate prevents that."""
+    metersPerUnit = 1
+    upAxis = "Z"
+)
+
+def Xform "evorobot" (
+    prepend references = @./evorobot_usd/temp.usd@
+)
+{
+    over "base_footprint"
+    {
+        def Cube "top_plate" (
+            prepend apiSchemas = ["PhysicsCollisionAPI"]
+        )
+        {
+            float3[] extent = [(-0.5, -0.5, -0.5), (0.5, 0.5, 0.5)]
+            uniform token purpose = "guide"
+            double size = 1
+            double3 xformOp:translate = (0, 0, 0.291)
+            float3 xformOp:scale = (0.776, 0.5, 0.02)
+            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
+        }
+    }
+
+    over "joints"
+    {
+        over "base_link_2_back_pndlm_link"
+        {
+            float physics:upperLimit = 90.8
+        }
+
+        over "base_link_2_front_pndlm_link"
+        {
+            float physics:upperLimit = 90.8
+        }
+    }
+}

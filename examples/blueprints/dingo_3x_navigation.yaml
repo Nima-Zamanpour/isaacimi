@@ -1,0 +1,166 @@
+# Three Dingos with wheel odometry, lidar and their true pose. Made for MuJoCo:
+#   python -m isaacimi.cli sim run examples/blueprints/dingo_3x_navigation.yaml --backend mujoco
+app:
+  headless: false
+  renderer: RayTracedLighting
+
+world:
+  stage_units_in_meters: 1.0
+  physics_dt: 0.0166
+  rendering_dt: 0.0166
+
+robot_plugins:
+  - filepath: ../plugins/differential_controller_plugin.py
+    classes: [DifferentialControllerPlugin]
+  - filepath: ../plugins/wheel_odometry_plugin.py
+    classes: [WheelOdometryPlugin]
+  - filepath: ../plugins/pose_odometry_plugin.py
+    classes: [PoseOdometryPlugin]
+  - filepath: ../plugins/sensor_plugins.py
+    classes: [RTXLidarPlugin]
+  - filepath: ../plugins/static_tf_plugin.py
+    classes: [StaticTFPlugin]
+
+scene:
+  environment:
+    usd_path: ../environments/warehouse_two_shelves.usd
+    prim_path: /World/environment
+  robots:
+    - name: dingo1
+      usd_path: ../robots/clearpath_dingo.usd
+      prim_path: /World/dingo1
+      position: [2, 0, 0]
+      orientation: [1, 0, 0, 0]  # [w, x, y, z] quaternion
+      plugins:
+        - class: DifferentialControllerPlugin
+          params:
+            topic_name: cmd_vel
+            wheel_radius: 0.049
+            wheel_base: 0.45232
+            left_wheel_joint_name: left_wheel_joint
+            right_wheel_joint_name: right_wheel_joint
+        # Odometry as on a real robot: it starts at zero and drifts
+        - class: WheelOdometryPlugin
+          params:
+            wheel_radius: 0.049
+            wheel_base: 0.45232
+            left_wheel_joint_name: left_wheel_joint
+            right_wheel_joint_name: right_wheel_joint
+            topic_name: odom
+            odom_frame_id: dingo1/odom
+            base_frame_id: dingo1/base_link
+        # Where the robot really is
+        - class: PoseOdometryPlugin
+          params:
+            topic_name: ground_truth
+            odom_frame_id: map
+            base_frame_id: dingo1/base_link
+            publish_tf: false
+        - class: RTXLidarPlugin
+          params:
+            parent_prim: /World/dingo1/base_link
+            lidar_name: lidar
+            config: OS0_REV6_128ch10hz1024res
+            translation: [0.04, 0.0, 0.2]
+            rotation: [1, 0, 0, 0]
+            topic_name: scan
+            frame_id: dingo1/lidar
+            data_type: LaserScan
+        - class: StaticTFPlugin
+          params:
+            parent_frame: dingo1/base_link
+            child_frame: dingo1/lidar
+            translation: [0.04, 0.0, 0.2]
+            rotation: [1, 0, 0, 0]
+    - name: dingo2
+      usd_path: ../robots/clearpath_dingo.usd
+      prim_path: /World/dingo2
+      position: [2, 3, 0]
+      orientation: [1, 0, 0, 0]  # [w, x, y, z] quaternion
+      plugins:
+        - class: DifferentialControllerPlugin
+          params:
+            topic_name: cmd_vel
+            wheel_radius: 0.049
+            wheel_base: 0.45232
+            left_wheel_joint_name: left_wheel_joint
+            right_wheel_joint_name: right_wheel_joint
+        # Odometry as on a real robot: it starts at zero and drifts
+        - class: WheelOdometryPlugin
+          params:
+            wheel_radius: 0.049
+            wheel_base: 0.45232
+            left_wheel_joint_name: left_wheel_joint
+            right_wheel_joint_name: right_wheel_joint
+            topic_name: odom
+            odom_frame_id: dingo2/odom
+            base_frame_id: dingo2/base_link
+        # Where the robot really is
+        - class: PoseOdometryPlugin
+          params:
+            topic_name: ground_truth
+            odom_frame_id: map
+            base_frame_id: dingo2/base_link
+            publish_tf: false
+        - class: RTXLidarPlugin
+          params:
+            parent_prim: /World/dingo2/base_link
+            lidar_name: lidar
+            config: OS0_REV6_128ch10hz1024res
+            translation: [0.04, 0.0, 0.2]
+            rotation: [1, 0, 0, 0]
+            topic_name: scan
+            frame_id: dingo2/lidar
+            data_type: LaserScan
+        - class: StaticTFPlugin
+          params:
+            parent_frame: dingo2/base_link
+            child_frame: dingo2/lidar
+            translation: [0.04, 0.0, 0.2]
+            rotation: [1, 0, 0, 0]
+    - name: dingo3
+      usd_path: ../robots/clearpath_dingo.usd
+      prim_path: /World/dingo3
+      position: [2, -3, 0]
+      orientation: [1, 0, 0, 0]  # [w, x, y, z] quaternion
+      plugins:
+        - class: DifferentialControllerPlugin
+          params:
+            topic_name: cmd_vel
+            wheel_radius: 0.049
+            wheel_base: 0.45232
+            left_wheel_joint_name: left_wheel_joint
+            right_wheel_joint_name: right_wheel_joint
+        # Odometry as on a real robot: it starts at zero and drifts
+        - class: WheelOdometryPlugin
+          params:
+            wheel_radius: 0.049
+            wheel_base: 0.45232
+            left_wheel_joint_name: left_wheel_joint
+            right_wheel_joint_name: right_wheel_joint
+            topic_name: odom
+            odom_frame_id: dingo3/odom
+            base_frame_id: dingo3/base_link
+        # Where the robot really is
+        - class: PoseOdometryPlugin
+          params:
+            topic_name: ground_truth
+            odom_frame_id: map
+            base_frame_id: dingo3/base_link
+            publish_tf: false
+        - class: RTXLidarPlugin
+          params:
+            parent_prim: /World/dingo3/base_link
+            lidar_name: lidar
+            config: OS0_REV6_128ch10hz1024res
+            translation: [0.04, 0.0, 0.2]
+            rotation: [1, 0, 0, 0]
+            topic_name: scan
+            frame_id: dingo3/lidar
+            data_type: LaserScan
+        - class: StaticTFPlugin
+          params:
+            parent_frame: dingo3/base_link
+            child_frame: dingo3/lidar
+            translation: [0.04, 0.0, 0.2]
+            rotation: [1, 0, 0, 0]

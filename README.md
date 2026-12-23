@@ -14,6 +14,12 @@ Isaac IMI is a small framework for running custom multi-robot simulations in NVI
   <em>Autonomous navigation: the evorobot follows a goal set in RViz (right) through the simulated warehouse (left).</em>
 </p>
 
+<p align="center">
+  <img src="docs/shelf_transport.gif" alt="The evorobot finds a shelf by its legs in the lidar scan, lowers itself, drives under the shelf, lifts it, carries it to another place and puts it down" width="90%">
+  <br>
+  <em>Shelf transport in MuJoCo: a ROS 2 node lowers the evorobot, drives it under a shelf, lifts the shelf and carries it away.</em>
+</p>
+
 ## Features
 
 - **One YAML file per scenario.** Blueprints are checked against a schema, and every file they reference is checked too, before Isaac Sim starts. `isaacimi sim validate` runs the same checks without Isaac Sim.
@@ -21,6 +27,8 @@ Isaac IMI is a small framework for running custom multi-robot simulations in NVI
 - **Navigation.** SLAM mapping, AMCL localization and Nav2 path planning/control for the evorobot model.
 - **Robot state.** A per-robot key/value store, used for example by the battery simulation.
 - **MQTT bridge.** Forwards `/cmd_vel` and `/odom/filtered` as JSON to any MQTT broker.
+- **MuJoCo backend.** Runs the same blueprints without Isaac Sim and without an NVIDIA GPU, for example in WSL on a laptop.
+- **Shelf transport.** A ROS 2 node that finds a shelf with the lidar, drives under it, lifts it and carries it to a new place.
 - **2D simulator.** A NumPy-only simulator with a lidar and drifting wheel odometry, for working on SLAM on any laptop, without Isaac Sim, ROS 2 or a GPU.
 - **Lidar SLAM from scratch.** Scan matching, loop closure with a pose graph and occupancy grid mapping in plain NumPy, measured against the true path.
 - **Docker setup.** Isaac Sim 4.5, ROS 2 Humble, Nav2 and slam_toolbox in one image.
@@ -55,23 +63,27 @@ Each robot in a blueprint becomes an Isaac Sim task. The task forwards the simul
 
 ```
 ├── src/isaacimi/          # Python package: CLI, blueprint schema, sim runner, plugin base class
+│   ├── mujoco_sim/        # MuJoCo backend: USD import, robots, lidar, plugins
 │   ├── sim2d/             # lightweight 2D simulator
 │   └── slam/              # 2D lidar SLAM in plain NumPy
 ├── examples/
 │   ├── blueprints/        # ready-to-run simulation blueprints
 │   ├── plugins/           # example robot plugins (controllers, sensors, battery, navigation)
+│   ├── nodes/             # ROS 2 nodes that use the robots
 │   ├── robots/            # robot USD assets (evorobot, Clearpath Dingo, dummy robot)
 │   ├── environments/      # environment and prop USD assets
 │   ├── maps/              # occupancy grid maps for localization/navigation and the 2D simulator
 │   ├── sim2d/             # scenarios for the 2D simulator
-│   └── config/            # Nav2 parameter overrides
+│   ├── launch/            # Nav2 for the MuJoCo backend
+│   └── config/            # Nav2 parameters
 ├── pathplanner/           # ROS 2 package with planner/controller/AMCL configs
 ├── mqtt_bridge/           # ROS 2 → MQTT translator node and bridge config
 ├── docs/                  # demo media
 ├── scripts/               # install script, `isaacimi` CLI wrapper, 2D map generator
 ├── tests/                 # pytest suite (runs without Isaac Sim)
+├── docker/                # image for the MuJoCo backend
 ├── Dockerfile, compose.yaml
-└── run_sim.sh, run_pipeline.sh
+└── run_sim.sh, run_mujoco.sh, run_pipeline.sh
 ```
 
 ## Requirements
@@ -79,6 +91,8 @@ Each robot in a blueprint becomes an Isaac Sim task. The task forwards the simul
 - Linux with an NVIDIA RTX GPU that meets the [Isaac Sim requirements](https://docs.isaacsim.omniverse.nvidia.com/4.5.0/installation/requirements.html)
 - Docker with the [NVIDIA Container Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html)
 - Access to the `nvcr.io/nvidia/isaac-sim:4.5.0` image (log in to NGC with `docker login nvcr.io`)
+
+No NVIDIA GPU? Use the [MuJoCo backend](#mujoco-backend-no-isaac-sim-needed) or the [2D simulator](#2d-simulator-no-isaac-sim-needed).
 
 ## Quick start
 
@@ -107,6 +121,8 @@ isaacimi sim validate examples/blueprints/*.yaml
 | `evorobot_warehouse.yaml` | evorobot with lift control, three RTX lidars, joint states and battery |
 | `evorobot_navigation.yaml` | evorobot with lidar, odometry and Nav2 navigation on a saved map |
 | `dingo_3x_warehouse_two_shelves.yaml` | three Clearpath Dingo robots with differential drive control |
+| `evorobot_shelf_transport.yaml` | evorobot that lifts and carries shelves (needs MuJoCo) |
+| `dingo_3x_navigation.yaml` | three Dingos with lidar and drifting wheel odometry, for SLAM and Nav2 (made for MuJoCo) |
 
 `src/`, `examples/`, `scripts/` and `pathplanner/` are mounted into the container, so you can edit them on the host without rebuilding the image.
 
@@ -194,10 +210,12 @@ robot.state["battery_soc"] = max(0.0, soc - 0.001)
 |---|---|---|
 | `DifferentialControllerPlugin` | `differential_controller_plugin.py` | Converts `cmd_vel` into wheel joint velocities |
 | `CmdVelKinematicPlugin` | `cmd_vel_kinematic_plugin.py` | Moves the robot base kinematically from `cmd_vel` |
+| `MecanumDrivePlugin` | `mecanum_drive_plugin.py` | Drives in any direction with limited force, so that the robot can carry a load (needs MuJoCo) |
 | `DummyRobotControllerPlugin` | `dummy_robot_plugins.py` | Twist and lift control, publishes odometry and TF |
 | `JointPositionPlugin` | `joint_position_plugin.py` | Position control of joints (e.g. the lift) with speed and enable topics |
 | `JointStatePublisherPlugin` | `joint_state_publisher_plugin.py` | Publishes `joint_states` |
 | `PoseOdometryPlugin` | `pose_odometry_plugin.py` | Publishes `odom` and the `odom → base_link` TF from the simulated pose |
+| `WheelOdometryPlugin` | `wheel_odometry_plugin.py` | Publishes `odom` and its TF from the wheel angles, with the drift of a real robot |
 | `StaticTFPlugin` | `static_tf_plugin.py` | Publishes a static transform |
 | `RTXLidarPlugin` | `sensor_plugins.py` | RTX lidar publishing `LaserScan` or `PointCloud2` |
 | `BatteryPlugin` | `battery_plugin.py` | Simulates state of charge and voltage (faster drain while moving) and publishes a status string on `battery_state_info` |
@@ -260,6 +278,70 @@ pkill -f 'nav2_|controller_server|planner_server|bt_navigator|behavior_server' |
 ```
 </details>
 
+## MuJoCo backend (no Isaac Sim needed)
+
+`--backend mujoco` runs a blueprint in [MuJoCo](https://mujoco.org) instead of Isaac Sim, with the same robots, plugins and ROS 2 topics. It only needs Docker on Linux or WSL.
+
+<p align="center">
+  <img src="docs/mujoco.png" alt="Three Dingo robots between warehouse shelves in MuJoCo. Coloured dots show where the lidar of each robot hits shelf legs, pallets, walls and the other robots" width="100%">
+</p>
+
+```bash
+./run_mujoco.sh      # builds the image on first use and opens a shell in the container
+
+python3 -m isaacimi.cli sim run examples/blueprints/dingo_3x_navigation.yaml --backend mujoco
+```
+
+`--headless` runs without a window, `--duration 60` stops after 60 simulated seconds, and `--speed 4` runs at four times real time.
+
+Run `./run_mujoco.sh` in a second terminal to drive a robot and record data for [SLAM](#slam-from-scratch):
+
+```bash
+python3 -m isaacimi.cli ros record --robot dingo1 -o dingo1.npz &
+python3 -m isaacimi.cli ros drive --robot dingo1 4,1 4,14 -4.5,14 -4.5,-6 4,-6 4,1 4,8
+kill -INT %1 && wait
+python3 -m isaacimi.cli slam dingo1.npz --plot slam.png --map my_map.yaml
+```
+
+Or navigate with Nav2. The default map was made with the SLAM in this repository. With `slam:=true`, slam_toolbox builds a new one while driving:
+
+```bash
+ros2 launch examples/launch/nav2_dingo.launch.py robot:=dingo1
+ros2 action send_goal /dingo1/navigate_to_pose nav2_msgs/action/NavigateToPose \
+  "{pose: {header: {frame_id: map}, pose: {position: {x: -6.5, y: 4.0}, orientation: {w: 1.0}}}}"
+```
+
+### Carrying shelves
+
+```bash
+python3 -m isaacimi.cli sim run examples/blueprints/evorobot_shelf_transport.yaml --backend mujoco
+
+# in a second terminal: roughly where the shelf is, and where to put it (x, y, degrees)
+python3 examples/nodes/shelf_transport_node.py --shelf 2.35 0.23 0 --to 3.45 -2.77 0
+```
+
+The [node](examples/nodes/shelf_transport_node.py) only uses ROS topics:
+
+1. It drives up to the shelf and finds its four legs in the lidar scan. The given position may be off by up to half a metre.
+2. It lowers the robot by 5.6 cm through `lift_cmd`, drives under the shelf, and keeps correcting its position by the legs.
+3. It raises the robot, which lifts the shelf 4 to 5 cm off the floor, and carries it to its new place.
+4. It puts the shelf down, drives out, and measures where the shelf is now. In the example, it ends up less than 1 cm from its goal.
+
+The robot stops when something is in its way. It drives in straight lines and does not plan a path around obstacles, so use `--via X Y` (more than once if needed) to lead it around them.
+
+Without `--shelf`, the node waits for jobs on `/evorobot/shelf_transport/job` (`PoseArray`: the shelf, points on the way, the new place). It reports its progress on `/evorobot/shelf_transport/status`.
+
+Nothing is attached or teleported: the motors of the lift carry the weight, the shelf is held by friction, and the bins lie loosely on it. Only the wheels are simplified, a limited force on the robot replaces their grip.
+
+### How it works
+
+- **Models.** The USD files are converted when the simulation starts. The lidar sees the original meshes. For collisions, they are split into convex parts, so robots can drive under shelves. This takes up to a minute for a new model and is then remembered on disk.
+- **Loose objects.** Rigid bodies in props, such as shelves and bins, can be pushed and lifted. Everything else is fixed.
+- **Plugins.** The plugins that call Isaac Sim directly have a MuJoCo version with the same name and parameters in [plugins.py](src/isaacimi/mujoco_sim/plugins.py), which is used automatically. Plugins that only use ROS 2 and `robot` work in both simulators.
+- **Without ROS 2.** `MujocoSimulation` can be used directly from Python, also on Windows: `pip install -e ".[mujoco]"` (Python 3.11+).
+
+Limits: there are no textures and no camera, collision shapes can be off by about 1 cm, and `PointCloud2` lidars have 16 rows. `CmdVelKinematicPlugin` moves the robot in small jumps, so use `MecanumDrivePlugin` for robots that carry something.
+
 ## 2D simulator (no Isaac Sim needed)
 
 In the Isaac Sim examples, `PoseOdometryPlugin` publishes the exact simulated pose, so there is no drift for SLAM to correct. The 2D simulator has realistic odometry errors and records the true pose next to them, so you can measure how well a method works.
@@ -297,7 +379,7 @@ The simulator is kept simple: the world is flat and static, the robot is a disc 
 
 ## SLAM from scratch
 
-[src/isaacimi/slam](src/isaacimi/slam) is a 2D lidar SLAM written in plain NumPy. It is separate from the slam_toolbox setup used in Isaac Sim, and works on the recordings of the 2D simulator:
+[src/isaacimi/slam](src/isaacimi/slam) is a 2D lidar SLAM written in plain NumPy. It is separate from the slam_toolbox setup used in Isaac Sim, and works on recordings of the 2D simulator and of ROS 2 robots (`ros record`):
 
 ```bash
 python -m isaacimi.cli slam run.npz --plot slam.png --map my_map.yaml
@@ -370,7 +452,9 @@ ruff check .        # lint
 python -m isaacimi.cli sim validate examples/blueprints/*.yaml
 ```
 
-GitHub Actions runs the same steps on every push and pull request ([.github/workflows/ci.yml](.github/workflows/ci.yml)).
+The tests of the MuJoCo backend are skipped unless it is installed (`pip install -e ".[test,mujoco]"`). Those that need ROS 2 run in its container: `./run_mujoco.sh python3 -m pytest`.
+
+GitHub Actions runs these steps, except for the ROS 2 tests, on every push and pull request ([.github/workflows/ci.yml](.github/workflows/ci.yml)).
 
 ## Credits
 

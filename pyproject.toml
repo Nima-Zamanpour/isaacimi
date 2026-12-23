@@ -23,8 +23,14 @@ dependencies = [
 
 [project.optional-dependencies]
 sim2d = [
-    "matplotlib",
+    "matplotlib>=3.7",
     "numpy",
+]
+mujoco = [
+    "isaacimi[sim2d]",
+    "mujoco>=4.2; python_version >= '3.11'",
+    "scipy",
+    "usd-core",
 ]
 test = [
     "isaacimi[sim2d]",

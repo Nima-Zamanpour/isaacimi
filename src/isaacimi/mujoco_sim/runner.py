@@ -102,7 +102,9 @@ def _loop(simulation: MujocoSimulation, plugins: list, clock, view, duration, sp
     while duration is None or simulation.time < duration - 1e-9:
         now = simulation.time
         clock.publish(Clock(clock=to_stamp(now)))
-        for _ in simulation.robots:  # each call handles one message at most
+        # Each call handles one message at most. Every node also gets the clock message from above, so there must be more
+        # calls than nodes: one per robot, and the one of the simulation. Otherwise commands would wait and get lost.
+        for _ in range(3 * (len(simulation.robots) + 1)):
             RosManager.spin_once()
         for robot, plugin in plugins:
             plugin.pre_physics_step(robot, simulation.step_index, now)

@@ -14,6 +14,7 @@ import numpy as np
 from pxr import Usd, UsdGeom, UsdPhysics, UsdShade
 
 from .geometry import cached_convex_parts, hull_volume, simplify, triangulate
+from .urdf_import import add_arm, tune_motors
 
 VISUAL_GROUP = 2  # shown by the viewer and seen by the lidar
 COLLISION_GROUP = 3  # hidden by the viewer
@@ -30,9 +31,10 @@ class RobotModel:
 
     name: str
     prim_path: str
-    root_body: str
+    root_body: str | None  # None for arms, which are fixed in the world
     root_to_prim: np.ndarray  # pose of the robot prim in the frame of the root body
     dof_names: list[str] = field(default_factory=list)
+    base_pose: tuple | None = None  # position and orientation of an arm
 
 
 @dataclass
@@ -66,6 +68,7 @@ class ModelBuilder:
             pos=[0, 0, 20], dir=[0.2, 0.3, -1], type=mujoco.mjtLightType.mjLIGHT_DIRECTIONAL, castshadow=False
         )
         self.robots: list[RobotModel] = []
+        self._arms: list = []  # (prefix, joint names)
         self.warnings: Counter = Counter()
         self._ground_heights: list[float] = []
         self._meshes: dict = {}
@@ -75,10 +78,13 @@ class ModelBuilder:
         model = self.spec.compile()
         # USD files often ask for motors that are close to infinitely stiff. PhysX limits them on its own, MuJoCo
         # becomes unstable. With these limits, a wheel reaches its target speed within a few time steps.
-        inertia = model.dof_M0[model.jnt_dofadr[model.actuator_trnid[:, 0]]]
+        motors = model.actuator_trntype == mujoco.mjtTrn.mjTRN_JOINT  # all but suction cups
+        inertia = model.dof_M0[model.jnt_dofadr[model.actuator_trnid[motors, 0]]]
         limits = {1: inertia / model.opt.timestep**2, 2: 2 * inertia / model.opt.timestep}
         for column, limit in limits.items():
-            model.actuator_biasprm[:, column] = np.maximum(model.actuator_biasprm[:, column], -limit)
+            model.actuator_biasprm[motors, column] = np.maximum(model.actuator_biasprm[motors, column], -limit)
+        for prefix, joints in self._arms:
+            tune_motors(model, prefix, joints)
         return model
 
     # Environment and props
@@ -178,6 +184,15 @@ class ModelBuilder:
         for i, first in enumerate(names):
             for second in names[i + 1 :]:
                 self.spec.add_exclude(bodyname1=first, bodyname2=second)
+        self.robots.append(robot)
+        return robot
+
+    def add_arm(self, urdf_path, prim_path: str, name: str, position, orientation) -> RobotModel:
+        """Add a robot arm from a URDF file. It stands fixed in the world."""
+        arm = add_arm(self.spec, urdf_path, prim_path, position, orientation, VISUAL_GROUP)
+        base_pose = (np.array(position, dtype=float), np.array(orientation, dtype=float))
+        robot = RobotModel(name, prim_path, None, np.eye(4), list(arm.joints), base_pose)
+        self._arms.append((prim_path + "/", list(arm.joints)))
         self.robots.append(robot)
         return robot
 

@@ -271,6 +271,100 @@ def test_only_rigid_bodies_in_props_can_move(tmp_path):
     assert data.body("/World/props/crate").xpos == pytest.approx([4, 0, 1.25], abs=0.002)  # fell on the table
 
 
+# An arm from a URDF file with a suction cup
+
+CRANE = """
+<robot name="crane">
+  <link name="mast">
+    <collision><origin xyz="-0.5 0 0.5"/><geometry><box size="0.1 0.1 1"/></geometry></collision>
+    <inertial><mass value="10"/><inertia ixx="1" iyy="1" izz="1" ixy="0" ixz="0" iyz="0"/></inertial>
+  </link>
+  <link name="cup">
+    <collision><geometry><sphere radius="0.03"/></geometry></collision>
+    <inertial><mass value="1"/><inertia ixx="0.01" iyy="0.01" izz="0.01" ixy="0" ixz="0" iyz="0"/></inertial>
+  </link>
+  <joint name="slide" type="prismatic">
+    <parent link="mast"/><child link="cup"/><origin xyz="0 0 1"/><axis xyz="0 0 1"/>
+    <limit lower="-1" upper="0" effort="100" velocity="1"/>
+  </joint>
+  <suction link="cup" force="FORCE"/>
+</robot>
+"""
+
+
+@pytest.fixture
+def crane(tmp_path):
+    """A crane above a box. The mass of the box and the force of the cup can be chosen."""
+    import mujoco
+
+    from isaacimi.mujoco_sim.robot import MujocoRobot
+
+    def build(mass, force=150):
+        (tmp_path / "crane.urdf").write_text(CRANE.replace("FORCE", str(force)), encoding="utf-8")
+        path = str(tmp_path / f"box_{mass}.usda")
+        stage = Usd.Stage.CreateNew(path)
+        stage.SetDefaultPrim(UsdGeom.Xform.Define(stage, "/props").GetPrim())
+        make_box(stage, "/props/floor", (0, 0, -0.5), (4, 4, 1))
+        make_box(stage, "/props/crate", (0, 0, 0.1), (0.3, 0.3, 0.2), mass=mass)
+        stage.Save()
+        builder = ModelBuilder(0.002)
+        builder.add_scenery(path, "/World/props", position=[2, 1, 0])
+        info = builder.add_arm(str(tmp_path / "crane.urdf"), "/World/crane", "crane", [2, 1, 0], [1, 0, 0, 0])
+        model = builder.compile()
+        data = mujoco.MjData(model)
+        robot = MujocoRobot(model, data, info)
+
+        def move(height, seconds=2.0):
+            """Lower or lift the cup slowly, so that its tip is at a height, and return the height of the crate."""
+            start, steps = robot.get_joint_positions()[0], int(seconds / 0.002)
+            for i in range(steps):
+                robot.set_joint_targets(positions=[start + (height + 0.03 - 1 - start) * min(1, 2 * i / steps)])
+                mujoco.mj_step(model, data)
+            return data.body("/World/props/crate").xpos[2]
+
+        return robot, move
+
+    return build
+
+
+def test_arm_is_fixed_and_reaches_its_target(crane):
+    robot, move = crane(1.0)
+    move(0.5)
+    assert robot.get_joint_positions() == pytest.approx([-0.47], abs=1e-3)
+    assert robot.get_world_pose()[0] == pytest.approx([2, 1, 0])
+    with pytest.raises(ValueError, match="fixed"):
+        robot.set_world_pose(position=[0, 0, 0])
+
+
+def test_suction_cup_carries_a_box_until_it_is_switched_off(crane):
+    robot, move = crane(3.0)
+    robot.set_suction("cup", True)
+    move(0.3)
+    assert not robot.is_holding("cup")  # nothing in reach yet
+    move(0.199)
+    assert robot.is_holding("cup")
+    # The cup pulls with more than the limit of the motor. This force stays inside the contact, it is no load.
+    assert move(0.6) == pytest.approx(0.5, abs=0.01)
+    assert robot.get_center_of_mass("/World/props/crate") == pytest.approx([2, 1, 0.5], abs=0.01)
+    robot.set_suction("cup", False)
+    assert move(0.6) == pytest.approx(0.1, abs=0.005)
+    assert not robot.is_holding("cup")
+
+
+def test_suction_cup_loses_a_box_that_is_too_heavy(crane):
+    robot, move = crane(8.0, force=50)
+    robot.set_suction("cup", True)
+    move(0.199)
+    assert robot.is_holding("cup")
+    assert move(0.6) == pytest.approx(0.1, abs=0.005)
+    assert not robot.is_holding("cup")
+
+
+def test_unknown_suction_cup_is_explained(crane):
+    with pytest.raises(ValueError, match="no suction cup"):
+        crane(1.0)[0].set_suction("hook", True)
+
+
 # The evorobot lifts a shelf
 
 

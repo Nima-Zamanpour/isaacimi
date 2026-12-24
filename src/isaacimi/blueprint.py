@@ -12,6 +12,7 @@ from .blueprint_schema import BlueprintValidator, blueprint_schema
 from .utils import resolve_path_in_blueprint
 
 USD_EXTENSIONS = {".usd", ".usda"}
+URDF_EXTENSIONS = {".urdf"}  # robot arms, only for the MuJoCo backend
 PLUGIN_EXTENSIONS = {".py"}
 BLUEPRINT_EXTENSIONS = {".yaml", ".yml"}
 
@@ -23,6 +24,10 @@ class BlueprintError(ValueError):
         self.problems = problems
         details = "\n".join(f"  - {problem}" for problem in problems)
         super().__init__(f"Blueprint {blueprint_path} is invalid:\n{details}")
+
+
+def is_urdf(path: str) -> bool:
+    return Path(path).suffix.lower() in URDF_EXTENSIONS
 
 
 def _flatten_errors(errors: Dict[Any, list], prefix: str = "") -> List[str]:
@@ -96,7 +101,7 @@ def check_blueprint_references(blueprint: Dict[str, Any], blueprint_path: str) -
     for prop in scene.get("props", []):
         check_file(prop["usd_path"], f"prop '{prop['name']}'", USD_EXTENSIONS)
     for robot in scene["robots"]:
-        check_file(robot["usd_path"], f"robot '{robot['name']}'", USD_EXTENSIONS)
+        check_file(robot["usd_path"], f"robot '{robot['name']}'", USD_EXTENSIONS | URDF_EXTENSIONS)
 
     declared_classes = set()
     for index, entry in enumerate(blueprint.get("robot_plugins", [])):

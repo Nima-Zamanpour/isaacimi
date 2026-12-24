@@ -126,7 +126,7 @@ blueprint_schema = {
                             "required": True
                         },
                         "usd_path": {
-                            "__description": "Path to a .usd file containing the robot.",
+                            "__description": "Path to a .usd file containing the robot, or to the .urdf file of an arm that is fixed in place (MuJoCo only).",
                             "type": "string",
                             "required": True
                         },

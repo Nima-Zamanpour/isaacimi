@@ -6,7 +6,7 @@ from math import ceil
 
 import mujoco
 
-from ..blueprint import validate_blueprint
+from ..blueprint import is_urdf, validate_blueprint
 from ..utils import resolve_path_in_blueprint
 from .robot import MujocoRobot
 from .usd_import import ModelBuilder
@@ -39,12 +39,11 @@ class MujocoSimulation:
                 prop.get("orientation"),
                 prop.get("scale"),
             )
-        infos = [
-            builder.add_robot(
-                resolve(robot["usd_path"]), robot["prim_path"], robot["name"], robot["position"], robot["orientation"]
-            )
-            for robot in scene["robots"]
-        ]
+        infos = []
+        for robot in scene["robots"]:
+            path = resolve(robot["usd_path"])
+            add = builder.add_arm if is_urdf(path) else builder.add_robot
+            infos.append(add(path, robot["prim_path"], robot["name"], robot["position"], robot["orientation"]))
         self.model = builder.compile()
         self.data = mujoco.MjData(self.model)
         self.import_warnings = dict(builder.warnings)

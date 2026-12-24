@@ -218,6 +218,8 @@ robot.state["battery_soc"] = max(0.0, soc - 0.001)
 | `JointStatePublisherPlugin` | `joint_state_publisher_plugin.py` | Publishes `joint_states` |
 | `PoseOdometryPlugin` | `pose_odometry_plugin.py` | Publishes `odom` and the `odom → base_link` TF from the simulated pose |
 | `WheelOdometryPlugin` | `wheel_odometry_plugin.py` | Publishes `odom` and its TF from the wheel angles, with the drift of a real robot |
+| `JointCommandPlugin`, `SuctionPlugin` | `arm_plugins.py` | Joint commands from `ros2_control`, and a suction gripper, for robot arms from URDF files (needs MuJoCo) |
+| `TruePositionPlugin` | `arm_plugins.py` | Publishes the true positions of objects, to check results (needs MuJoCo) |
 | `StaticTFPlugin` | `static_tf_plugin.py` | Publishes a static transform |
 | `RTXLidarPlugin` | `sensor_plugins.py` | RTX lidar publishing `LaserScan` or `PointCloud2` |
 | `BatteryPlugin` | `battery_plugin.py` | Simulates state of charge and voltage (faster drain while moving) and publishes a status string on `battery_state_info` |

@@ -25,12 +25,16 @@ class MujocoRobot:
 
         self._step_time = step_time  # between two calls of a plugin
         self._root_to_prim = info.root_to_prim
-        root = model.body(info.root_body)
-        self._root_id = root.id
-        self._free_qpos = int(model.jnt_qposadr[root.jntadr[0]])
-        self._free_qvel = int(model.jnt_dofadr[root.jntadr[0]])
+        self._base_pose = info.base_pose  # only for arms, which cannot move away
+        if info.root_body is not None:
+            root = model.body(info.root_body)
+            self._root_id = root.id
+            self._free_qpos = int(model.jnt_qposadr[root.jntadr[0]])
+            self._free_qvel = int(model.jnt_dofadr[root.jntadr[0]])
 
-        actuators = [i for i in range(model.nu) if model.actuator(i).name.startswith(info.prim_path + "/")]
+        own = [i for i in range(model.nu) if model.actuator(i).name.startswith(info.prim_path + "/")]
+        actuators = [i for i in own if model.actuator_trntype[i] == mujoco.mjtTrn.mjTRN_JOINT]
+        self._suction = {model.actuator(i).name.rpartition("/")[2]: i for i in own if i not in actuators}
         joints = model.actuator_trnid[actuators, 0] if actuators else np.empty(0, dtype=int)
         self._actuators = np.array(actuators, dtype=int)
         self._qpos, self._qvel = model.jnt_qposadr[joints], model.jnt_dofadr[joints]
@@ -41,11 +45,15 @@ class MujocoRobot:
 
     def get_world_pose(self) -> tuple[np.ndarray, np.ndarray]:
         """Position and orientation of the robot prim."""
+        if self._base_pose is not None:
+            return self._base_pose[0].copy(), self._base_pose[1].copy()
         pose = self._free_pose() @ self._root_to_prim
         return pose[:3, 3].copy(), _to_quaternion(pose[:3, :3])
 
     def set_world_pose(self, position=None, orientation=None) -> None:
         """Move the robot instantly. Its velocity does not change."""
+        if self._base_pose is not None:
+            raise ValueError(f"Robot '{self.name}' is fixed in place")
         old_position, old_orientation = self.get_world_pose()
         pose = _to_matrix(
             old_position if position is None else position, old_orientation if orientation is None else orientation
@@ -60,8 +68,17 @@ class MujocoRobot:
             return self._data.xpos[index].copy(), self._data.xquat[index].copy()
         return self._data.site_xpos[index].copy(), _to_quaternion(self._data.site_xmat[index])
 
+    def get_center_of_mass(self, prim_path: str) -> np.ndarray:
+        """Position of the centre of mass of any rigid body in the scene, also of props."""
+        kind, index = find_frame(self._model, prim_path)
+        if kind != mujoco.mjtObj.mjOBJ_BODY:
+            raise ValueError(f"'{prim_path}' is not a rigid body")
+        return self._data.xipos[index].copy()
+
     def get_linear_velocity(self) -> np.ndarray:
         """Velocity of the root link in world coordinates."""
+        if self._base_pose is not None:
+            return np.zeros(3)
         return self._data.qvel[self._free_qvel : self._free_qvel + 3].copy()
 
     def set_linear_velocity(self, velocity) -> None:
@@ -69,6 +86,8 @@ class MujocoRobot:
 
     def get_angular_velocity(self) -> np.ndarray:
         """Angular velocity of the root link in world coordinates."""
+        if self._base_pose is not None:
+            return np.zeros(3)
         return self._free_pose()[:3, :3] @ self._data.qvel[self._free_qvel + 3 : self._free_qvel + 6]
 
     def set_angular_velocity(self, velocity) -> None:
@@ -146,6 +165,25 @@ class MujocoRobot:
             self._velocity_targets[:] = velocities
         stiffness, damping = -self._model.actuator_biasprm[self._actuators, 1:3].T
         self._data.ctrl[self._actuators] = stiffness * self._position_targets + damping * self._velocity_targets
+
+    # Suction cups
+
+    def set_suction(self, link: str, on: bool) -> None:
+        """Switch a suction cup on or off. It only pulls at things that it touches."""
+        self._data.ctrl[self._suction_cup(link)] = float(on)
+
+    def is_holding(self, link: str) -> bool:
+        """Whether a suction cup is on and touches something that is not part of the robot."""
+        cup = self._suction_cup(link)
+        body = self._model.actuator_trnid[cup, 0]
+        contacts = self._data.contact
+        touching = (self._model.geom_bodyid[contacts.geom] == body).any(axis=1) if self._data.ncon else np.zeros(1)
+        return bool(self._data.ctrl[cup] > 0 and touching.any())
+
+    def _suction_cup(self, link: str) -> int:
+        if link not in self._suction:
+            raise ValueError(f"Robot '{self.name}' has no suction cup '{link}'")
+        return self._suction[link]
 
 
 def find_frame(model: mujoco.MjModel, prim_path: str) -> tuple[mujoco.mjtObj, int]:

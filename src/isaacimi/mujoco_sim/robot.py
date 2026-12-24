@@ -75,6 +75,11 @@ class MujocoRobot:
             raise ValueError(f"'{prim_path}' is not a rigid body")
         return self._data.xipos[index].copy()
 
+    def find_bodies(self, prefix: str) -> list[str]:
+        """Prim paths of all rigid bodies in the scene that start with a prefix."""
+        names = (self._model.body(i).name for i in range(self._model.nbody))
+        return [name for name in names if name.startswith(prefix)]
+
     def get_linear_velocity(self) -> np.ndarray:
         """Velocity of the root link in world coordinates."""
         if self._base_pose is not None:
@@ -184,6 +189,37 @@ class MujocoRobot:
         if link not in self._suction:
             raise ValueError(f"Robot '{self.name}' has no suction cup '{link}'")
         return self._suction[link]
+
+
+    # Conveyors
+
+    def set_belt_velocity(self, link: str, velocity) -> None:
+        """Let the surface of a link move with a velocity, given in the frame of the link, while the link stays."""
+        body = self._model.body(f"{self.prim_path}/{link}").id
+        first = self._model.body_geomadr[body]
+        for geom in range(first, first + self._model.body_geomnum[body]):
+            rotation = np.empty(9)
+            mujoco.mju_quat2Mat(rotation, self._model.geom_quat[geom])
+            self._model.geom_surfacevel[geom, :3] = rotation.reshape(3, 3).T @ np.asarray(velocity, dtype=float)
+            self._wake_things_on(geom)
+
+    def _wake_things_on(self, geom: int) -> None:
+        """MuJoCo lets things sleep that lie still. A belt that starts to move does not wake them up."""
+        model, data = self._model, self._data
+        free = np.flatnonzero(model.jnt_type == mujoco.mjtJoint.mjJNT_FREE)
+        centres = data.xipos[model.jnt_bodyid[free]] - data.geom_xpos[geom]
+        local = centres @ data.geom_xmat[geom].reshape(3, 3)
+        near = (np.abs(local) < model.geom_aabb[geom, 3:] + [0.0, 0.0, 0.5]).all(axis=1)
+        data.qvel[model.jnt_dofadr[free[near]] + 2] += 1e-9
+
+    def is_beam_blocked(self, link: str, length: float) -> bool:
+        """Whether something interrupts a light beam that starts at a link and points along its x axis."""
+        body = self._model.body(f"{self.prim_path}/{link}").id
+        direction = self._data.xmat[body].reshape(3, 3)[:, 0]
+        distance = mujoco.mj_ray(
+            self._model, self._data, self._data.xpos[body], direction, None, 1, body, np.empty(1, dtype=np.int32)
+        )
+        return 0 <= distance < length
 
 
 def find_frame(model: mujoco.MjModel, prim_path: str) -> tuple[mujoco.mjtObj, int]:

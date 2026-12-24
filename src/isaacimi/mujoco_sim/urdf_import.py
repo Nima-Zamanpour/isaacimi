@@ -20,13 +20,15 @@ CUP_GAP = 0.002  # m, that the soft lip of a suction cup can bridge
 class Arm:
     joints: dict = field(default_factory=dict)  # name -> force limit of the motor
     suction: dict = field(default_factory=dict)  # link -> holding force in N
+    belts: list = field(default_factory=list)  # links
+    colors: dict = field(default_factory=dict)  # link -> [r, g, b, a]
 
 
 def load_arm(urdf_path) -> tuple[mujoco.MjSpec, Arm]:
     """Read a URDF file.
 
     Besides standard URDF, it may contain ``<suction link="cup" force="300"/>``: a suction cup that can hold up to
-    ``force`` newtons once it touches something.
+    ``force`` newtons once it touches something. ``<belt link="belt"/>`` marks the belt of a conveyor.
     """
     root = ET.parse(urdf_path).getroot()
     arm = Arm()
@@ -36,9 +38,18 @@ def load_arm(urdf_path) -> tuple[mujoco.MjSpec, Arm]:
             arm.joints[joint.get("name")] = float(limit.get("effort")) if limit is not None else 0.0
     for suction in root.findall("suction"):
         arm.suction[suction.get("link")] = float(suction.get("force"))
+    arm.belts = [belt.get("link") for belt in root.findall("belt")]
 
+    materials = {material.get("name"): material for material in root.findall("material")}
     for link in root.findall("link"):
-        # MuJoCo cannot read the usual visual meshes (.dae), so the collision shapes are shown instead
+        # MuJoCo cannot read the usual visual meshes (.dae), so the collision shapes are shown instead. They get the
+        # colour of the first visual shape that has one.
+        for material in link.findall("visual/material"):
+            color = material.find("color")
+            if color is None and material.get("name") in materials:
+                color = materials[material.get("name")].find("color")
+            if color is not None:
+                arm.colors.setdefault(link.get("name"), [float(value) for value in color.get("rgba").split()])
         for visual in link.findall("visual"):
             link.remove(visual)
     for mesh in root.iter("mesh"):
@@ -60,9 +71,15 @@ def add_arm(spec: mujoco.MjSpec, urdf_path, prim_path: str, position, orientatio
     for geom in child.geoms:
         geom.group = group  # one shape for looks, lidar and collisions
         geom.priority = 1  # as for other robots, the friction of the robot counts
+    for link, color in arm.colors.items():
+        for geom in child.body(link).geoms:
+            geom.rgba = color
     for link in arm.suction:
         for geom in child.body(link).geoms:
             geom.margin = geom.gap = CUP_GAP  # the cup pulls inside this gap, but it does not push there
+    for link in arm.belts:
+        for geom in child.body(link).geoms:
+            geom.surfacevel[0] = 1e-9  # MuJoCo leaves out the calculation if nothing moves at the start
     for body in child.bodies[1:]:
         body.gravcomp = 1.0  # the controllers of real arms compensate for their own weight, but not for the load
     names = [body.name for body in child.bodies[1:]]

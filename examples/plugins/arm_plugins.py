@@ -78,10 +78,19 @@ class TruePositionPlugin(ImiRobotPlugin):
     """Publishes where objects really are, to check the result of a task. A real robot cannot know this."""
 
     def on_plugin_load(self, objects: dict, frame_id: str = "world"):
-        """``objects`` are prim paths by name. The centre of mass is published on ``true_position/<name>``."""
-        self.objects, self.frame_id = objects, frame_id
+        """``objects`` are prim paths by name. The centre of mass is published on ``true_position/<name>``.
+
+        A path that ends with ``/*`` stands for all bodies there. They are called ``<name><last part of the path>``.
+        """
+        self.objects, self.frame_id = dict(objects), frame_id
+
+    def initialize(self, robot) -> None:
+        for name, path in list(self.objects.items()):
+            if path.endswith("/*"):
+                del self.objects[name]
+                self.objects.update({name + found.rpartition("/")[2]: found for found in robot.find_bodies(path[:-1])})
         self.publishers = {
-            name: self.ros_node.create_publisher(PointStamped, f"true_position/{name}", 1) for name in objects
+            name: self.ros_node.create_publisher(PointStamped, f"true_position/{name}", 1) for name in self.objects
         }
 
     def pre_physics_step(self, robot, time_step_index, simulation_time) -> None:

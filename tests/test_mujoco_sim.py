@@ -365,6 +365,110 @@ def test_unknown_suction_cup_is_explained(crane):
         crane(1.0)[0].set_suction("hook", True)
 
 
+# A conveyor and a camera, from a URDF file
+
+CONVEYOR = """
+<robot name="conveyor">
+  <link name="frame">
+    <collision><origin xyz="0 0 0.3"/><geometry><box size="0.2 0.2 0.6"/></geometry></collision>
+    <inertial><mass value="10"/><inertia ixx="1" iyy="1" izz="1" ixy="0" ixz="0" iyz="0"/></inertial>
+  </link>
+  <material name="black"><color rgba="0.1 0.1 0.1 1"/></material>
+  <link name="belt">
+    <visual><geometry><box size="3 0.5 0.1"/></geometry><material name="black"/></visual>
+    <collision><geometry><box size="3 0.5 0.1"/></geometry></collision>
+    <inertial><mass value="10"/><inertia ixx="1" iyy="1" izz="1" ixy="0" ixz="0" iyz="0"/></inertial>
+  </link>
+  <joint name="belt_joint" type="fixed">
+    <parent link="frame"/><child link="belt"/><origin xyz="0 0 0.75" rpy="0 0 1.5707963"/>
+  </joint>
+  <link name="barrier"/>
+  <joint name="barrier_joint" type="fixed">
+    <parent link="frame"/><child link="barrier"/><origin xyz="-0.3 0.5 0.9"/>
+  </joint>
+  <link name="camera"/>
+  <joint name="camera_joint" type="fixed">
+    <parent link="frame"/><child link="camera"/><origin xyz="0 -0.5 2" rpy="3.1415927 0 0"/>
+  </joint>
+  <belt link="belt"/>
+</robot>
+"""
+
+
+@pytest.fixture
+def conveyor(tmp_path):
+    """A belt that runs along y, with a crate at y = -0.5."""
+    import mujoco
+
+    from isaacimi.mujoco_sim.robot import MujocoRobot
+
+    (tmp_path / "conveyor.urdf").write_text(CONVEYOR, encoding="utf-8")
+    path = str(tmp_path / "crate.usda")
+    stage = Usd.Stage.CreateNew(path)
+    stage.SetDefaultPrim(UsdGeom.Xform.Define(stage, "/props").GetPrim())
+    make_box(stage, "/props/crate", (0, -0.5, 0.9), (0.2, 0.2, 0.2), mass=2.0)
+    UsdGeom.Cube(stage.GetPrimAtPath("/props/crate/shape")).CreateDisplayColorAttr([(0.0, 0.0, 1.0)])
+    stage.Save()
+    builder = ModelBuilder(0.002)
+    builder.add_scenery(path, "/World/props")
+    info = builder.add_arm(str(tmp_path / "conveyor.urdf"), "/World/conveyor", "conveyor", [0, 0, 0], [1, 0, 0, 0])
+    model = builder.compile()
+    data = mujoco.MjData(model)
+    robot = MujocoRobot(model, data, info)
+
+    def run(seconds):
+        mujoco.mj_step(model, data, int(seconds / 0.002))
+        return data.body("/World/props/crate").xpos[1]
+
+    return model, data, robot, run
+
+
+def test_belt_moves_a_crate_that_was_at_rest(conveyor):
+    _, _, robot, run = conveyor
+    start = run(3)  # long enough to fall asleep
+    assert start == pytest.approx(-0.5, abs=0.001)
+    robot.set_belt_velocity("belt", [0.3, 0, 0])
+    assert run(2) == pytest.approx(start + 0.6, abs=0.03)
+    robot.set_belt_velocity("belt", [0, 0, 0])
+    stopped = run(0.2)
+    assert run(1) == pytest.approx(stopped, abs=0.001)
+
+
+def test_shapes_have_the_colour_of_the_urdf(conveyor):
+    model = conveyor[0]
+    belt = model.body("/World/conveyor/belt")
+    assert model.geom_rgba[belt.geomadr[0]] == pytest.approx([0.1, 0.1, 0.1, 1])
+
+
+def test_bodies_are_found_by_their_path(conveyor):
+    assert conveyor[2].find_bodies("/World/props/") == ["/World/props/crate"]
+
+
+def test_crate_blocks_the_light_barrier(conveyor):
+    _, _, robot, run = conveyor
+    run(0.1)
+    assert not robot.is_beam_blocked("barrier", 0.6)
+    robot.set_belt_velocity("belt", [0.5, 0, 0])
+    run(2)
+    assert robot.is_beam_blocked("barrier", 0.6)
+    assert not robot.is_beam_blocked("barrier", 0.1)  # the crate is further away
+
+
+def test_camera_measures_colour_and_distance(conveyor):
+    from isaacimi.mujoco_sim.camera import DepthCamera
+
+    model, data, _, run = conveyor
+    run(0.5)
+    camera = DepthCamera(model, data, "/World/conveyor/camera", 320, 240, 45)
+    color, depth = camera.capture()
+    camera.close()
+    assert color.shape == (240, 320, 3) and depth.shape == (240, 320)
+    assert depth[120, 160] == pytest.approx(1.0, abs=0.005)  # from 2 m down to the crate, 1 m high
+    assert color[120, 160, 2] > 2 * color[120, 160, 0]
+    # The crate is 20 cm wide, and its top is 1 m away
+    assert (np.abs(depth[120] - 1.0) < 0.01).sum() == pytest.approx(0.2 * camera.matrix[0, 0], abs=3)
+
+
 # The evorobot lifts a shelf
 
 

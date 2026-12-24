@@ -219,6 +219,8 @@ robot.state["battery_soc"] = max(0.0, soc - 0.001)
 | `PoseOdometryPlugin` | `pose_odometry_plugin.py` | Publishes `odom` and the `odom → base_link` TF from the simulated pose |
 | `WheelOdometryPlugin` | `wheel_odometry_plugin.py` | Publishes `odom` and its TF from the wheel angles, with the drift of a real robot |
 | `JointCommandPlugin`, `SuctionPlugin` | `arm_plugins.py` | Joint commands from `ros2_control`, and a suction gripper, for robot arms from URDF files (needs MuJoCo) |
+| `ConveyorPlugin` | `conveyor_plugins.py` | Belts and light barriers of a conveyor from a URDF file (needs MuJoCo) |
+| `CameraPlugin` | `conveyor_plugins.py` | Takes a colour and a depth picture on request (needs MuJoCo) |
 | `TruePositionPlugin` | `arm_plugins.py` | Publishes the true positions of objects, to check results (needs MuJoCo) |
 | `StaticTFPlugin` | `static_tf_plugin.py` | Publishes a static transform |
 | `RTXLidarPlugin` | `sensor_plugins.py` | RTX lidar publishing `LaserScan` or `PointCloud2` |
@@ -367,7 +369,7 @@ Run this simulation in real time, because Nav2 controls the robot at a fixed rat
 - **Plugins.** The plugins that call Isaac Sim directly have a MuJoCo version with the same name and parameters in [plugins.py](src/isaacimi/mujoco_sim/plugins.py), which is used automatically. Plugins that only use ROS 2 and `robot` work in both simulators.
 - **Without ROS 2.** `MujocoSimulation` can be used directly from Python, also on Windows: `pip install -e ".[mujoco]"` (Python 3.11+).
 
-Limits: there are no textures and no camera, collision shapes can be off by about 1 cm, and `PointCloud2` lidars have 16 rows. `CmdVelKinematicPlugin` moves the robot in small jumps, so use `MecanumDrivePlugin` for robots that carry something.
+Limits: there are no textures, the only camera is `CameraPlugin`, collision shapes can be off by about 1 cm, and `PointCloud2` lidars have 16 rows. `CmdVelKinematicPlugin` moves the robot in small jumps, so use `MecanumDrivePlugin` for robots that carry something.
 
 ## 2D simulator (no Isaac Sim needed)
 

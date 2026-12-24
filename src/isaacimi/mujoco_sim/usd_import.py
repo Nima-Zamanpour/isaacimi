@@ -341,10 +341,11 @@ class ModelBuilder:
     def _collision_meshes(self, key, vertices, faces, stretch: np.ndarray, single: bool) -> list:
         """Names, points and volumes of the convex parts of a mesh."""
         if ("collision", key, single) not in self._meshes:
-            # Splitting takes a while, so do it once for copies of a mesh that are scaled only slightly differently
+            # Splitting takes a while, so do it once for copies of a mesh that have nearly the same size. A larger
+            # tolerance would move the boards of a shelf by centimetres, depending on which copy is loaded first.
             known, made_with = self._parts.get((key[0], single), (None, stretch))
             change = stretch @ np.linalg.inv(made_with)
-            if known is None or np.abs(change - np.eye(3)).max() > 0.2:
+            if known is None or np.abs(change - np.eye(3)).max() > 0.002:
                 known, change = cached_convex_parts(vertices, faces, max_depth=0 if single else 8), np.eye(3)
                 self._parts[key[0], single] = known, stretch
             parts = []

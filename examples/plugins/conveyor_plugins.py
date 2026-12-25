@@ -3,7 +3,7 @@
 import numpy as np
 from builtin_interfaces.msg import Time
 from sensor_msgs.msg import CameraInfo, Image
-from std_msgs.msg import Bool, Float64
+from std_msgs.msg import Bool, ColorRGBA, Float64
 from std_srvs.srv import Trigger
 
 from isaacimi.robot_plugin import ImiRobotPlugin
@@ -12,31 +12,61 @@ from isaacimi.robot_plugin import ImiRobotPlugin
 class ConveyorPlugin(ImiRobotPlugin):
     """Drives the belts, and publishes whether something interrupts the light barriers."""
 
-    def on_plugin_load(self, belts: list, barriers: dict, acceleration: float = 1.0):
+    HEARTBEAT = 0.5  # s, how often a light barrier reports if nothing changes
+
+    def on_plugin_load(
+        self, belts: list, barriers: dict, acceleration: float = 1.0, modules: list = (), lamps: list = ()
+    ):
         """``belts`` are links marked with ``<belt>`` in the URDF file. They run along their x axis.
 
         The speed in m/s comes from ``<belt>/speed``. ``barriers`` are the lengths of the light beams in metres, by
         link. A beam starts at its link and points along x. It publishes on ``<barrier>/blocked``.
+
+        ``modules`` are belts that can also move things along their y axis, as sorting modules with swivelling rollers
+        do. That speed comes from ``<belt>/cross_speed``. ``lamps`` are links that take their colour from
+        ``<lamp>/color``.
         """
-        self.commands, self.speeds = dict.fromkeys(belts, 0.0), dict.fromkeys(belts, 0.0)
+        self.belts = list(belts)
+        self.commands, self.speeds = np.zeros((len(belts), 2)), np.zeros((len(belts), 2))  # along x and y
+        self.reported = {}  # barrier -> (blocked, time)
+        self.colors = {}
         self.barriers, self.acceleration, self.last_time = barriers, acceleration, 0.0
         for belt in belts:
             self.ros_node.create_subscription(
-                Float64, f"{belt}/speed", lambda message, belt=belt: self.commands.update({belt: message.data}), 1
+                Float64, f"{belt}/speed", lambda message, belt=belt: self._on_speed(belt, 0, message), 1
+            )
+        for belt in modules:
+            self.ros_node.create_subscription(
+                Float64, f"{belt}/cross_speed", lambda message, belt=belt: self._on_speed(belt, 1, message), 1
+            )
+        for lamp in lamps:
+            self.ros_node.create_subscription(
+                ColorRGBA, f"{lamp}/color", lambda message, lamp=lamp: self.colors.update({lamp: message}), 1
             )
         self.publishers = {name: self.ros_node.create_publisher(Bool, f"{name}/blocked", 1) for name in barriers}
+
+    def _on_speed(self, belt: str, axis: int, message: Float64) -> None:
+        self.commands[self.belts.index(belt), axis] = message.data
 
     def pre_physics_step(self, robot, time_step_index, simulation_time) -> None:
         step = self.acceleration * (simulation_time - self.last_time)
         self.last_time = simulation_time
-        for belt, command in self.commands.items():
-            change = float(np.clip(command - self.speeds[belt], -step, step))
-            if change:
-                self.speeds[belt] += change
-                robot.set_belt_velocity(belt, [self.speeds[belt], 0, 0])
+        changes = self.commands - self.speeds
+        if changes.any():
+            changes = changes.clip(-step, step)
+            self.speeds += changes
+            for i in np.flatnonzero(changes.any(axis=1)):
+                robot.set_belt_velocity(self.belts[i], [*self.speeds[i], 0])
         if time_step_index % 2 == 0:
             for name, length in self.barriers.items():
-                self.publishers[name].publish(Bool(data=robot.is_beam_blocked(name, length)))
+                blocked = robot.is_beam_blocked(name, length)
+                before, time = self.reported.get(name, (None, 0.0))
+                if blocked != before or simulation_time - time >= self.HEARTBEAT:
+                    self.reported[name] = blocked, simulation_time
+                    self.publishers[name].publish(Bool(data=blocked))
+        while self.colors:
+            lamp, color = self.colors.popitem()
+            robot.set_color(lamp, [color.r, color.g, color.b, color.a])
 
 
 class CameraPlugin(ImiRobotPlugin):

@@ -26,6 +26,7 @@ def generate_launch_description():
         [
             DeclareLaunchArgument("robot", default_value="evorobot"),
             DeclareLaunchArgument("slam", default_value="isaacimi"),
+            DeclareLaunchArgument("slam_scan", default_value="scan_filtered", description="scan for slam:=isaacimi"),
             DeclareLaunchArgument(
                 "params_file", default_value=str(EXAMPLES / "config" / "nav2_params_evorobot_shelves.yaml")
             ),
@@ -66,7 +67,7 @@ def generate_launch_description():
                 launch_arguments={
                     "robot": robot,
                     "slam": LaunchConfiguration("slam"),
-                    "scan_topic": "scan_filtered",
+                    "scan_topic": LaunchConfiguration("slam_scan"),
                     "params_file": LaunchConfiguration("params_file"),
                 }.items(),
             ),

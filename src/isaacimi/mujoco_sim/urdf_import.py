@@ -17,11 +17,23 @@ CUP_GAP = 0.002  # m, that the soft lip of a suction cup can bridge
 
 
 @dataclass
+class Box:
+    """A visual shape of a link."""
+
+    material: str
+    color: list
+    position: list
+    quaternion: list
+    half_size: list
+
+
+@dataclass
 class Arm:
     joints: dict = field(default_factory=dict)  # name -> force limit of the motor
     suction: dict = field(default_factory=dict)  # link -> holding force in N
     belts: list = field(default_factory=list)  # links
     colors: dict = field(default_factory=dict)  # link -> [r, g, b, a]
+    boxes: dict = field(default_factory=dict)  # link -> visual shapes, if all of them are boxes with a material
 
 
 def load_arm(urdf_path) -> tuple[mujoco.MjSpec, Arm]:
@@ -42,6 +54,9 @@ def load_arm(urdf_path) -> tuple[mujoco.MjSpec, Arm]:
 
     materials = {material.get("name"): material for material in root.findall("material")}
     for link in root.findall("link"):
+        boxes = [_visual_box(visual, materials) for visual in link.findall("visual")]
+        if boxes and all(boxes):
+            arm.boxes[link.get("name")] = boxes
         # MuJoCo cannot read the usual visual meshes (.dae), so the collision shapes are shown instead. They get the
         # colour of the first visual shape that has one.
         for material in link.findall("visual/material"):
@@ -121,6 +136,28 @@ def tune_motors(model: mujoco.MjModel, prefix: str, joints) -> None:
         inertia = model.dof_M0[model.jnt_dofadr[model.actuator_trnid[index, 0]]]
         stiffness = min(-model.actuator_biasprm[index, 1], BANDWIDTH**2 * inertia)
         model.actuator_biasprm[index, 1:3] = -stiffness, -2 * np.sqrt(stiffness * inertia)
+
+
+def _visual_box(visual: ET.Element, materials: dict) -> Box | None:
+    box, material = visual.find("geometry/box"), visual.find("material")
+    if box is None or material is None:
+        return None
+    color = material.find("color")
+    if color is None:
+        known = materials.get(material.get("name"))
+        color = known.find("color") if known is not None else None
+    if color is None:
+        return None
+    origin = visual.find("origin")
+    position, angles = (
+        [float(value) for value in (origin.get(key) if origin is not None and origin.get(key) else "0 0 0").split()]
+        for key in ("xyz", "rpy")
+    )
+    quaternion = np.empty(4)
+    mujoco.mju_euler2Quat(quaternion, angles, "XYZ")  # turns around the fixed axes, as URDF does
+    half_size = [float(value) / 2 for value in box.get("size").split()]
+    rgba = [float(value) for value in color.get("rgba").split()]
+    return Box(material.get("name", ""), rgba, position, quaternion.tolist(), half_size)
 
 
 def _resolve(filename: str, folder: Path) -> str:

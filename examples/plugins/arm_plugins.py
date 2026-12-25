@@ -59,8 +59,11 @@ class JointCommandPlugin(ImiRobotPlugin):
 class SuctionPlugin(ImiRobotPlugin):
     """Switches a suction cup with a service, and publishes whether it holds something."""
 
+    HEARTBEAT = 0.1  # s, how often it reports if nothing changes
+
     def on_plugin_load(self, link: str, service_name: str = "suction", topic_name: str = "holding"):
         self.link, self.on = link, False
+        self.reported = None, 0.0  # whether it held something, and when that was published
         self.ros_node.create_service(SetBool, service_name, self._on_request)
         self.publisher = self.ros_node.create_publisher(Bool, topic_name, 10)
 
@@ -71,7 +74,10 @@ class SuctionPlugin(ImiRobotPlugin):
 
     def pre_physics_step(self, robot, time_step_index, simulation_time) -> None:
         robot.set_suction(self.link, self.on)
-        self.publisher.publish(Bool(data=robot.is_holding(self.link)))
+        holding, (before, time) = robot.is_holding(self.link), self.reported
+        if holding != before or simulation_time - time >= self.HEARTBEAT - 1e-6:
+            self.reported = holding, simulation_time
+            self.publisher.publish(Bool(data=holding))
 
 
 class TruePositionPlugin(ImiRobotPlugin):

@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import numpy as np
+from scipy.sparse import csc_matrix
+from scipy.sparse.linalg import splu
 
 from ..sim2d.motion import relative, wrap_angle
 
@@ -38,7 +40,11 @@ class PoseGraph:
         measurements, information = np.array(self._measurements), np.array(self._information)
         robust = np.array(self._robust)
         size = 3 * len(poses)
-        block_rows, block_cols = np.arange(3)[None, :, None], np.arange(3)[None, None, :]
+        # Each pose is only connected to a few others. So the matrix is almost empty, and its size may grow for hours.
+        blocks = [(a, b) for a in (i, j) for b in (i, j)]
+        axis = np.arange(3)
+        rows = np.concatenate([np.broadcast_to(3 * a[:, None, None] + axis[:, None], (len(i), 3, 3)) for a, _ in blocks])
+        cols = np.concatenate([np.broadcast_to(3 * b[:, None, None] + axis, (len(i), 3, 3)) for _, b in blocks])
 
         for _ in range(iterations):
             predicted = relative(poses[i], poses[j])
@@ -58,16 +64,16 @@ class PoseGraph:
             jac_i = -jac_j
             jac_i[:, 0, 2], jac_i[:, 1, 2] = predicted[:, 1], -predicted[:, 0]
 
-            hessian, gradient = np.zeros((size, size)), np.zeros(size)
+            gradient, values = np.zeros(size), []
             for a, jac_a in ((i, jac_i), (j, jac_j)):
                 weighted = jac_a.transpose(0, 2, 1) * omega[:, None, :]
-                np.add.at(gradient, 3 * a[:, None] + np.arange(3), np.einsum("nab,nb->na", weighted, error))
-                for b, jac_b in ((i, jac_i), (j, jac_j)):
-                    rows, cols = 3 * a[:, None, None] + block_rows, 3 * b[:, None, None] + block_cols
-                    np.add.at(hessian, (rows, cols), weighted @ jac_b)
+                np.add.at(gradient, 3 * a[:, None] + axis, np.einsum("nab,nb->na", weighted, error))
+                values += [weighted @ jac_i, weighted @ jac_j]
+            # csc_matrix adds up the values that belong to the same place
+            hessian = csc_matrix((np.concatenate(values).ravel(), (rows.ravel(), cols.ravel())), (size, size))
 
             step = np.zeros(size)
-            step[3:] = np.linalg.solve(hessian[3:, 3:], -gradient[3:])  # leaves out the fixed first pose
+            step[3:] = splu(hessian[3:, 3:]).solve(-gradient[3:])  # leaves out the fixed first pose
             poses += step.reshape(-1, 3)
             if np.abs(step).max() < 1e-6:
                 break

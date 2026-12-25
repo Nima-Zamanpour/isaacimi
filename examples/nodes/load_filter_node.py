@@ -19,7 +19,7 @@ from sensor_msgs.msg import LaserScan
 from tf2_ros import Buffer, TransformException, TransformListener
 
 from isaacimi.shelf_docking import inside_polygon, to_world
-from isaacimi.ros_tools import yaw_of
+from isaacimi.ros_tools import spin, yaw_of
 
 
 class LoadFilter(Node):
@@ -67,7 +67,7 @@ def main() -> None:
     rclpy.init()
     node = LoadFilter(arguments.robot)
     try:
-        rclpy.spin(node)
+        spin(node)
     except (KeyboardInterrupt, rclpy.executors.ExternalShutdownException):
         pass
     finally:

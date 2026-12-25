@@ -28,8 +28,9 @@ class MujocoSimulation:
         def resolve(path: str) -> str:
             return resolve_path_in_blueprint(path, blueprint_path)
 
-        builder = ModelBuilder(self.dt / self._substeps)
         scene = self.blueprint["scene"]
+        textures = resolve(scene["textures"]) if "textures" in scene else None
+        builder = ModelBuilder(self.dt / self._substeps, textures)
         builder.add_scenery(resolve(scene["environment"]["usd_path"]), scene["environment"]["prim_path"])
         for prop in scene.get("props", []):
             builder.add_scenery(

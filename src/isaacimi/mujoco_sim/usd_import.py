@@ -14,6 +14,7 @@ import numpy as np
 from pxr import Usd, UsdGeom, UsdPhysics, UsdShade
 
 from .geometry import cached_convex_parts, hull_volume, simplify, triangulate
+from .textures import Textures, box_mesh, project_from_sides
 from .urdf_import import add_arm, tune_motors
 
 VISUAL_GROUP = 2  # shown by the viewer and seen by the lidar
@@ -50,8 +51,9 @@ class _Shape:
 class ModelBuilder:
     """Collects environments, props and robots, and compiles them into one MuJoCo model."""
 
-    def __init__(self, timestep: float) -> None:
+    def __init__(self, timestep: float, textures: str | None = None) -> None:
         self.spec = mujoco.MjSpec()
+        self._textures = Textures(self.spec, textures)
         self.spec.compiler.degree = False
         self.spec.option.timestep = timestep
         # Handles stiff wheel motors and keeps wheels from creeping
@@ -190,11 +192,27 @@ class ModelBuilder:
     def add_arm(self, urdf_path, prim_path: str, name: str, position, orientation) -> RobotModel:
         """Add a robot arm from a URDF file. It stands fixed in the world."""
         arm = add_arm(self.spec, urdf_path, prim_path, position, orientation, VISUAL_GROUP)
+        self._add_boxes(arm, prim_path)
         base_pose = (np.array(position, dtype=float), np.array(orientation, dtype=float))
         robot = RobotModel(name, prim_path, None, np.eye(4), list(arm.joints), base_pose)
         self._arms.append((prim_path + "/", list(arm.joints)))
         self.robots.append(robot)
         return robot
+
+    def _add_boxes(self, arm, prim_path: str) -> None:
+        """Show the visual boxes of a URDF file, which can have different materials, instead of the collision shapes."""
+        for link, boxes in arm.boxes.items():
+            body = self.spec.body(f"{prim_path}/{link}")
+            if not any(self._textures.find(box.color, box.material) for box in boxes):
+                continue
+            for geom in body.geoms:
+                geom.group = COLLISION_GROUP
+            for box in boxes:
+                looks = {"rgba": box.color, **self._textures.find(box.color, box.material)}
+                body.add_geom(
+                    type=mujoco.mjtGeom.mjGEOM_MESH, meshname=self._box(box.half_size), pos=box.position, quat=box.quaternion,
+                    contype=0, conaffinity=0, group=VISUAL_GROUP, mass=0, **looks,
+                )  # fmt: skip
 
     def _add_joint(self, body, joint: UsdPhysics.Joint, reverse: bool, name: str, robot: RobotModel) -> None:
         prim = joint.GetPrim()
@@ -288,6 +306,8 @@ class ModelBuilder:
         rotation, stretch = _split_scale(pose)
         placement = {"pos": pose[:3, 3], "quat": _quaternion(rotation)}
         visual = {"contype": 0, "conaffinity": 0, "group": VISUAL_GROUP, "mass": 0, "rgba": _color(prim)}
+        texture = self._textures.find(visual["rgba"], _material_name(prim), str(prim.GetPath()))
+        visual.update(texture)
         collision = {"group": COLLISION_GROUP, **_contact(prim, static)}
         given_mass = UsdPhysics.MassAPI(prim).GetMassAttr().Get() if prim.HasAPI(UsdPhysics.MassAPI) else None
 
@@ -298,7 +318,9 @@ class ModelBuilder:
                 return []
             kind, size, turn, volume = primitive
             values = {**placement, "quat": _quaternion(rotation @ turn), "type": kind, "size": size}
-            if shape.is_visual:
+            if shape.is_visual and texture and kind == mujoco.mjtGeom.mjGEOM_BOX:
+                body.add_geom(**{**values, "type": mujoco.mjtGeom.mjGEOM_MESH}, **visual, meshname=self._box(size))
+            elif shape.is_visual:
                 body.add_geom(**values, **visual)
             if not shape.is_collider:
                 return []
@@ -343,15 +365,22 @@ class ModelBuilder:
         if ("visual", key) not in self._meshes:
             name = f"visual_{len(self._meshes)}"
             vertices, faces = simplify(vertices, faces, MAX_VISUAL_FACES)
+            faces = without_repeats(vertices, faces)
             used, faces = np.unique(faces, return_inverse=True)
             self.spec.add_mesh(
                 name=name,
                 uservert=vertices[used].ravel(),
                 userface=faces.ravel(),
+                usertexcoord=project_from_sides(vertices[used], faces.reshape(-1, 3)).ravel(),
+                userfacetexcoord=np.arange(faces.size),
                 inertia=mujoco.mjtMeshInertia.mjMESH_INERTIA_SHELL,  # visual meshes may be open or flat
             )
             self._meshes["visual", key] = name
         return self._meshes["visual", key]
+
+    def _box(self, half_size) -> str:
+        """A mesh that looks like a box, but can have a texture."""
+        return self._visual_mesh(("box", *np.round(half_size, 6)), *box_mesh(half_size))
 
     def _collision_meshes(self, key, vertices, faces, stretch: np.ndarray, single: bool) -> list:
         """Names, points and volumes of the convex parts of a mesh."""
@@ -370,6 +399,18 @@ class ModelBuilder:
                 parts.append((name, points, hull_volume(points)))
             self._meshes["collision", key, single] = parts
         return self._meshes["collision", key, single]
+
+
+def without_repeats(vertices: np.ndarray, faces: np.ndarray) -> np.ndarray:
+    """Drop triangles that lie exactly on another one and face the same way. They only cost time."""
+    if len(faces) == 0:
+        return faces
+    _, corners = np.unique(vertices.round(6), axis=0, return_inverse=True)
+    corners = corners.ravel()[faces]
+    # The same triangle can start at any of its corners, so let all of them start at the one with the lowest number
+    turn = corners.argmin(axis=1)[:, None] + np.arange(3)
+    _, first = np.unique(np.take_along_axis(corners, turn % 3, axis=1), axis=0, return_index=True)
+    return faces[np.sort(first)]
 
 
 # USD helpers
@@ -482,6 +523,11 @@ def _contact(prim: Usd.Prim, static: bool) -> dict:
     if static:
         return {"friction": [friction, 0.005, 0.0001]}
     return {"friction": [np.sqrt(friction * DEFAULT_FRICTION), 0.005, 0.0001], "priority": 1}
+
+
+def _material_name(prim: Usd.Prim) -> str:
+    material, _ = UsdShade.MaterialBindingAPI(prim).ComputeBoundMaterial()
+    return material.GetPrim().GetName() if material else ""
 
 
 def _color(prim: Usd.Prim) -> list[float]:

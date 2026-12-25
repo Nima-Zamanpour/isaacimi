@@ -98,6 +98,8 @@ def check_blueprint_references(blueprint: Dict[str, Any], blueprint_path: str) -
 
     scene = blueprint["scene"]
     check_file(scene["environment"]["usd_path"], "scene.environment.usd_path", USD_EXTENSIONS)
+    if "textures" in scene:
+        check_file(scene["textures"], "scene.textures", {".yaml"})
     for prop in scene.get("props", []):
         check_file(prop["usd_path"], f"prop '{prop['name']}'", USD_EXTENSIONS)
     for robot in scene["robots"]:

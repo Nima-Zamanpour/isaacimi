@@ -40,8 +40,9 @@
       movement_time_allowance: 15.0
     goal_checker:
       plugin: nav2_controller::SimpleGoalChecker
-      # The shelf transport node drives the last centimetres itself
-      xy_goal_tolerance: 0.1
+      # The shelf transport node drives the last centimetres itself. With a shelf, the distance to obstacles can hold the
+      # robot up to 12 cm away from its goal.
+      xy_goal_tolerance: 0.2
       yaw_goal_tolerance: 0.1
     # Tries out many random ways to follow the path. It can drive in every direction and knows the shape of the load.
     FollowPath:
@@ -115,6 +116,7 @@
     robot_base_frame: <robot>/base_link
     odom_topic: odom
     transform_tolerance: 0.5
+    default_server_timeout: 1000  # ms. The usual 20 ms are too short for a busy computer, and the robot would give up.
 
 /**/local_costmap/local_costmap:
   ros__parameters:

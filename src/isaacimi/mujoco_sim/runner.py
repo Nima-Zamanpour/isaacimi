@@ -6,12 +6,11 @@ import threading
 import time
 from contextlib import contextmanager, nullcontext
 
-from rosgraph_msgs.msg import Clock
-
 from ..robot_plugin import ImiRobotPlugin
 from ..ros_manager import RosManager
 from ..utils import load_subclasses_from_file, resolve_path_in_blueprint
-from .plugins import REPLACEMENTS, to_stamp
+from .clock import ClockProcess
+from .plugins import REPLACEMENTS
 from .simulation import MujocoSimulation
 
 
@@ -44,6 +43,7 @@ def run_mujoco(
         duration: simulated seconds to run for. Runs forever by default.
         speed: simulated seconds per real second, 0 for as fast as possible
     """
+    RosManager.provide_time()
     simulation = MujocoSimulation(blueprint_path)
     blueprint = simulation.blueprint
     classes = load_plugin_classes(blueprint, blueprint_path)
@@ -62,12 +62,12 @@ def run_mujoco(
         plugin.initialize(robot)
 
     node = RosManager.ensure_node("simulation")
-    clock = node.create_publisher(Clock, "/clock", 10)
     for warning, count in simulation.import_warnings.items():
         node.get_logger().warning(f"USD import: {warning} ({count}x)")
     node.get_logger().info(f"Simulating {len(simulation.robots)} robots with {len(plugins)} plugins")
 
     window = nullcontext() if headless else _open_window(simulation)
+    clock = ClockProcess()
     try:
         with window as view:
             _loop(simulation, plugins, clock, view, duration, speed)
@@ -76,6 +76,7 @@ def run_mujoco(
     finally:
         for _, plugin in plugins:
             plugin.cleanup(simulation)
+        clock.close()
         RosManager.shutdown()
 
 
@@ -95,17 +96,15 @@ def _open_window(simulation: MujocoSimulation):
                 thread.join(timeout=5)
 
 
-def _loop(simulation: MujocoSimulation, plugins: list, clock, view, duration, speed) -> None:
+def _loop(simulation: MujocoSimulation, plugins: list, clock: ClockProcess, view, duration, speed) -> None:
     frame_time = simulation.blueprint["world"]["rendering_dt"]
     next_frame = 0.0
     start = time.perf_counter()
     while duration is None or simulation.time < duration - 1e-9:
         now = simulation.time
-        clock.publish(Clock(clock=to_stamp(now)))
-        # Each call handles one message at most. Every node also gets the clock message from above, so there must be more
-        # calls than nodes: one per robot, and the one of the simulation. Otherwise commands would wait and get lost.
-        for _ in range(3 * (len(simulation.robots) + 1)):
-            RosManager.spin_once()
+        clock.publish(now)
+        RosManager.set_time(now)
+        RosManager.spin_waiting()
         for robot, plugin in plugins:
             plugin.pre_physics_step(robot, simulation.step_index, now)
         with view.lock() if view else nullcontext():

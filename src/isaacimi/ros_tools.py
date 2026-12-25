@@ -32,6 +32,20 @@ def _init_ros() -> None:
     signal.signal(signal.SIGINT, signal.default_int_handler)
 
 
+def spin(node: Node) -> None:
+    """Like ``rclpy.spin``, with the faster executor if ROS 2 has it.
+
+    The usual one checks every subscription, timer and service again for each message. With transforms and a clock that
+    arrive a hundred times per second, nodes would spend most of their time on that.
+    """
+    try:
+        from rclpy.experimental import EventsExecutor
+    except ImportError:  # older versions of ROS 2
+        rclpy.spin(node)
+    else:
+        rclpy.spin(node, executor=EventsExecutor())
+
+
 def pose_from_odometry(message: Odometry) -> np.ndarray:
     position, q = message.pose.pose.position, message.pose.pose.orientation
     return np.array([position.x, position.y, yaw_of(q)])

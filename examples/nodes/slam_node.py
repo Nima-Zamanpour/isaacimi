@@ -25,7 +25,7 @@ from rclpy.time import Time
 from sensor_msgs.msg import LaserScan
 from tf2_ros import Buffer, TransformBroadcaster, TransformException, TransformListener
 
-from isaacimi.ros_tools import yaw_of
+from isaacimi.ros_tools import spin, yaw_of
 from isaacimi.sim2d.motion import compose, relative
 from isaacimi.slam.mapping import build_map
 from isaacimi.slam.slam import Slam
@@ -130,7 +130,7 @@ def main() -> None:
     odom_frame = arguments.odom_frame or f"{arguments.robot}/odom"
     node = SlamNode(arguments.robot, arguments.scan, odom_frame, arguments.map_interval)
     try:
-        rclpy.spin(node)
+        spin(node)
     except (KeyboardInterrupt, rclpy.executors.ExternalShutdownException):
         pass
     finally:

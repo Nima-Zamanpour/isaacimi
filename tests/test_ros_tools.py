@@ -4,6 +4,7 @@ import signal
 import subprocess
 import sys
 import threading
+import time
 from types import SimpleNamespace
 
 import numpy as np
@@ -14,11 +15,16 @@ pytest.importorskip("rclpy")
 pytest.importorskip("mujoco")
 
 import rclpy  # noqa: E402
+import rosgraph_msgs.msg  # noqa: E402
+import std_msgs.msg  # noqa: E402
 from geometry_msgs.msg import Point32, PolygonStamped, TransformStamped  # noqa: E402
 from sensor_msgs.msg import LaserScan  # noqa: E402
 
 from isaacimi import ros_tools  # noqa: E402
+from isaacimi.mujoco_sim.clock import ClockProcess  # noqa: E402
+from isaacimi.mujoco_sim.plugins import Rate  # noqa: E402
 from isaacimi.mujoco_sim.runner import run_mujoco  # noqa: E402
+from isaacimi.ros_manager import RosManager  # noqa: E402
 
 BLUEPRINT = REPO_ROOT / "examples" / "blueprints" / "dingo_3x_navigation.yaml"
 
@@ -28,6 +34,59 @@ def test_interpolate_takes_the_short_way_around():
     x, y, yaw = ros_tools._interpolate(path, np.array([0.5]))[0]
     assert (x, y) == pytest.approx((1.0, 2.0))
     assert math.cos(yaw) == pytest.approx(-1.0)
+
+
+def test_simulation_provides_the_time_and_handles_all_waiting_messages():
+    RosManager.provide_time()
+    nodes = [RosManager.ensure_node(name) for name in ("one", "two")]
+    received = []
+    publishers = [nodes[0].create_publisher(std_msgs.msg.Float64, f"/value{i}", 1) for i in range(5)]
+    for i in range(5):
+        nodes[1].create_subscription(std_msgs.msg.Float64, f"/value{i}", lambda m: received.append(m.data), 1)
+    try:
+        for _ in range(100):  # until they have found each other
+            if all(publisher.get_subscription_count() for publisher in publishers):
+                break
+            time.sleep(0.05)
+        for i, publisher in enumerate(publishers):
+            publisher.publish(std_msgs.msg.Float64(data=float(i)))
+        time.sleep(0.2)
+        RosManager.set_time(12.5)
+        RosManager.spin_waiting()
+        assert sorted(received) == [0, 1, 2, 3, 4]
+        assert [node.get_clock().now().nanoseconds for node in nodes] == [12_500_000_000] * 2
+    finally:
+        RosManager.shutdown()
+
+
+def test_clock_process_publishes_the_time():
+    rclpy.init()
+    node = rclpy.create_node("listener")
+    times = []
+    node.create_subscription(
+        rosgraph_msgs.msg.Clock, "/clock", lambda m: times.append(m.clock.sec + m.clock.nanosec * 1e-9), 10
+    )
+    clock = ClockProcess()
+    try:
+        for step in range(1000):
+            clock.publish(step * 0.01)
+            rclpy.spin_once(node, timeout_sec=0.01)
+            if len(times) > 20:
+                break
+    finally:
+        clock.close()
+        node.destroy_node()
+        rclpy.shutdown()
+    assert len(times) > 20
+    assert times == sorted(times)
+    assert times[-1] == pytest.approx(step * 0.01, abs=0.1)
+
+
+def test_rate_skips_steps_evenly():
+    halved, every = Rate(50), Rate(None)
+    steps = [i * 0.01 for i in range(100)]
+    assert [halved.is_due(now) for now in steps] == [True, False] * 50
+    assert all(every.is_due(now) for now in steps)
 
 
 def test_drive_and_record_a_simulated_robot():

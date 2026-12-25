@@ -8,7 +8,9 @@ from __future__ import annotations
 
 import math
 import re
+from concurrent.futures import ThreadPoolExecutor
 
+import mujoco
 import numpy as np
 from geometry_msgs.msg import TransformStamped, Twist
 from nav_msgs.msg import Odometry
@@ -23,6 +25,20 @@ from .lidar import RayLidar
 
 def to_stamp(simulation_time: float):
     return Time(nanoseconds=round(simulation_time * 1e9)).to_msg()
+
+
+class Rate:
+    """Tells a plugin in which steps it should publish. With many programs that listen, each message costs time."""
+
+    def __init__(self, rate: float | None) -> None:
+        """``rate`` is in messages per simulated second. None means in every step."""
+        self.period, self.next = 1 / float(rate) if rate else 0.0, 0.0
+
+    def is_due(self, simulation_time: float) -> bool:
+        if simulation_time < self.next - 1e-6:
+            return False
+        self.next = max(self.next + self.period, simulation_time)
+        return True
 
 
 def yaw_of(orientation) -> float:
@@ -117,7 +133,9 @@ class PoseOdometryPlugin(ImiRobotPlugin):
         publish_tf=True,
         yaw_offset_deg=0.0,
         pose_prim_path=None,
+        rate=None,
     ):
+        self.rate = Rate(rate)
         self.odom_frame_id, self.base_frame_id = str(odom_frame_id), str(base_frame_id)
         self.yaw_offset = math.radians(float(yaw_offset_deg))
         self.pose_prim_path = pose_prim_path
@@ -126,6 +144,8 @@ class PoseOdometryPlugin(ImiRobotPlugin):
         self._last = None
 
     def pre_physics_step(self, robot, time_step_index, simulation_time) -> None:
+        if not self.rate.is_due(simulation_time):
+            return
         position, orientation = (
             robot.get_prim_pose(self.pose_prim_path) if self.pose_prim_path else robot.get_world_pose()
         )
@@ -170,7 +190,13 @@ def publish_odometry(publisher, broadcaster, simulation_time, odom_frame_id, bas
 
 
 class RTXLidarPlugin(ImiRobotPlugin):
-    """Publishes LaserScan or PointCloud2 messages. The name is that of the Isaac Sim plugin, it needs no RTX."""
+    """Publishes LaserScan or PointCloud2 messages. The name is that of the Isaac Sim plugin, it needs no RTX.
+
+    A scan takes longer than a step of the simulation, so another thread measures it on a copy of the world. It is
+    published ``DELAY`` steps later, but with the time of the measurement.
+    """
+
+    DELAY = 5
 
     def on_plugin_load(
         self,
@@ -210,12 +236,23 @@ class RTXLidarPlugin(ImiRobotPlugin):
         self._next_scan = 0.0
 
     def set_up_scene(self, robot, scene) -> None:
-        self.lidar = RayLidar(scene.model, scene.data, **self.lidar_settings)
+        self.model, self.data, self.snapshot = scene.model, scene.data, mujoco.MjData(scene.model)
+        self.lidar = RayLidar(self.model, self.snapshot, **self.lidar_settings)
+        self.thread, self.pending = ThreadPoolExecutor(max_workers=1), None
 
     def pre_physics_step(self, robot, time_step_index, simulation_time) -> None:
-        if simulation_time >= self._next_scan - 1e-9:
+        if self.pending and time_step_index >= self.pending[0]:
+            _, scan, stamp = self.pending
+            self.pending = None
+            self.publish(scan.result(), stamp)
+        if self.pending is None and simulation_time >= self._next_scan - 1e-9:
             self._next_scan += self.period
-            self.publish(self.lidar.scan(), to_stamp(simulation_time))
+            mujoco.mj_copyData(self.snapshot, self.model, self.data)
+            scan = self.thread.submit(self.lidar.scan)
+            self.pending = time_step_index + self.DELAY, scan, to_stamp(simulation_time)
+
+    def cleanup(self, scene) -> None:
+        self.thread.shutdown()
 
     def _publish_scan(self, ranges, stamp) -> None:
         angles = self.lidar.angles
@@ -308,13 +345,19 @@ class JointPositionPlugin(ImiRobotPlugin):
 class JointStatePublisherPlugin(ImiRobotPlugin):
     """Publishes the positions and velocities of all joints."""
 
-    def on_plugin_load(self, topic_name="joint_states"):
+    def on_plugin_load(self, topic_name="joint_states", rate=None):
+        self.rate = Rate(rate)
+        self.message = JointState()
         self.publisher = self.ros_node.create_publisher(JointState, topic_name, 10)
 
+    def initialize(self, robot) -> None:
+        self.message.name = robot.dof_names
+
     def pre_physics_step(self, robot, time_step_index, simulation_time) -> None:
-        message = JointState()
+        if not self.rate.is_due(simulation_time):
+            return
+        message = self.message
         message.header.stamp = to_stamp(simulation_time)
-        message.name = robot.dof_names
         message.position = robot.get_joint_positions().tolist()
         message.velocity = robot.get_joint_velocities().tolist()
         self.publisher.publish(message)

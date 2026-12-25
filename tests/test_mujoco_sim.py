@@ -17,7 +17,7 @@ from isaacimi.mujoco_sim.geometry import (  # noqa: E402
     hull_volume,
     triangulate,
 )
-from isaacimi.mujoco_sim.usd_import import ModelBuilder  # noqa: E402
+from isaacimi.mujoco_sim.usd_import import ModelBuilder, without_repeats  # noqa: E402
 
 DINGO_BLUEPRINT = REPO_ROOT / "examples" / "blueprints" / "dingo_3x_warehouse_two_shelves.yaml"
 WHEEL_RADIUS, WHEEL_BASE = 0.049, 0.45232
@@ -52,6 +52,15 @@ def is_covered(parts, point):
 def test_triangulate_mixes_polygon_sizes():
     faces = triangulate([3, 5], [0, 1, 2, 3, 4, 5, 6, 7])
     assert faces.tolist() == [[0, 1, 2], [3, 4, 5], [3, 5, 6], [3, 6, 7]]
+
+
+def test_only_exact_repeats_of_triangles_are_dropped():
+    vertices, faces = box([0, 0, 0], [1, 2, 3])
+    turned, other_side = faces[:, [1, 2, 0]], faces[:, ::-1]
+    # The second box has its own vertices, in the same places
+    twice, all_faces = joined((vertices, faces), (vertices, np.concatenate([turned, other_side])))
+    left = without_repeats(twice, all_faces)
+    assert np.allclose(twice[left], vertices[np.concatenate([faces, other_side])])
 
 
 def test_convex_mesh_stays_in_one_piece():
@@ -438,6 +447,57 @@ def test_shapes_have_the_colour_of_the_urdf(conveyor):
     model = conveyor[0]
     belt = model.body("/World/conveyor/belt")
     assert model.geom_rgba[belt.geomadr[0]] == pytest.approx([0.1, 0.1, 0.1, 1])
+
+
+def test_texture_changes_the_look_but_not_the_physics(tmp_path):
+    import cv2
+    import mujoco
+
+    cv2.imwrite(str(tmp_path / "image.png"), np.full((16, 16), 200, dtype=np.uint8))
+    (tmp_path / "textures.yaml").write_text(
+        "textures:\n"
+        "  - {match: black, file: image.png, size: 0.5}\n"
+        "  - {match: /props/crate/.*, file: image.png, size: 0.5, color: [1, 0, 0]}\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "conveyor.urdf").write_text(CONVEYOR, encoding="utf-8")
+    path = str(tmp_path / "crate.usda")
+    stage = Usd.Stage.CreateNew(path)
+    stage.SetDefaultPrim(UsdGeom.Xform.Define(stage, "/props").GetPrim())
+    make_box(stage, "/props/crate", (0, -0.5, 0.9), (0.2, 0.3, 0.4), mass=2.0)
+    stage.Save()
+
+    def build(textures):
+        builder = ModelBuilder(0.002, textures)
+        builder.add_scenery(path, "/World/props")
+        builder.add_arm(str(tmp_path / "conveyor.urdf"), "/World/conveyor", "conveyor", [0, 0, 0], [1, 0, 0, 0])
+        return builder.compile()
+
+    plain, textured = build(None), build(str(tmp_path / "textures.yaml"))
+    assert np.array_equal(plain.body_mass, textured.body_mass)
+    assert np.array_equal(plain.body_inertia, textured.body_inertia)
+    for name, color in (("/World/conveyor/belt", [0.1, 0.1, 0.1, 1]), ("/World/props/crate", [1, 0, 0, 1])):
+        assert all(plain.geom_matid[plain.geom_bodyid == plain.body(name).id] == -1)
+        geoms = (textured.geom_bodyid == textured.body(name).id) & (textured.geom_matid >= 0)
+        assert geoms.sum() == 1
+        assert textured.geom_rgba[geoms][0] == pytest.approx(color)
+    # The laser sees the same surfaces
+    distances = []
+    for model in (plain, textured):
+        data = mujoco.MjData(model)
+        mujoco.mj_forward(model, data)
+        seen = np.array([0, 0, 1, 0, 0, 0], dtype=np.uint8)
+        for start, direction in (([0, -0.5, 3], [0, 0, -1]), ([0.1, 1, 3], [0, 0, -1]), ([2, -0.5, 0.9], [-1, 0, 0])):
+            ray = np.array(start, dtype=float), np.array(direction, dtype=float)
+            distances.append(mujoco.mj_ray(model, data, *ray, seen, 1, -1, np.zeros(1, dtype=np.int32)))
+    assert distances[:3] == pytest.approx(distances[3:], abs=1e-6)
+    assert distances[0] == pytest.approx(1.9, abs=1e-6)
+
+
+def test_missing_texture_is_explained(tmp_path):
+    (tmp_path / "textures.yaml").write_text("textures: [{match: a, file: nothing.png, size: 1}]", encoding="utf-8")
+    with pytest.raises(FileNotFoundError, match="nothing.png"):
+        ModelBuilder(0.002, str(tmp_path / "textures.yaml"))
 
 
 def test_bodies_are_found_by_their_path(conveyor):

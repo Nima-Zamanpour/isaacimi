@@ -47,6 +47,7 @@ STAGING_DISTANCE = 1.2  # from the centre of the shelf, where the robot stops to
 
 FAST, LOADED, CAREFUL = (0.6, 0.8), (0.4, 0.5), (0.2, 0.3)  # m/s and rad/s
 BRAKING = 0.25  # m/s^2
+CLOSE, HESITATION = 0.3, 4.0  # m and s, then the robot drives the rest of the way to a goal of Nav2 itself
 
 
 class JobFailed(Exception):
@@ -276,7 +277,7 @@ class ShelfTransport(Node):
         for _ in range(3):
             for option, pose in zip(options, poses):
                 if (yield from self.navigator.go_to(pose, limits[0])):
-                    # Nav2 stops within 10 cm
+                    # Nav2 stops up to 30 cm away
                     yield from self.drive_to(lambda: self.to_odom(pose), CAREFUL)  # noqa: B023
                     return option
             # It may be a short problem: someone in the way, or SLAM that lags behind for a moment
@@ -394,6 +395,7 @@ class Navigator:
     def __init__(self, node: ShelfTransport) -> None:
         self.node = node
         self.goal = None  # handle of the goal that Nav2 is working on
+        self.close_since = None  # when the robot came close to its goal
         self.client = ActionClient(node, NavigateToPose, "navigate_to_pose")
         self.limit_publisher = node.create_publisher(SpeedLimit, "speed_limit", 1)
         latched = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
@@ -436,11 +438,26 @@ class Navigator:
         yield from self.node.wait_until(answer.done, 10, "Nav2")
         if not answer.result().accepted:
             return False
-        self.goal = answer.result()
+        self.goal, self.close_since = answer.result(), None
         result = self.goal.get_result_async()
-        yield from self.node.wait_until(result.done, 300, "Nav2 to arrive")
+        yield from self.node.wait_until(lambda: result.done() or self.hesitates(pose), 300, "Nav2 to arrive")
+        if not result.done():
+            self.cancel()
+            return True
         self.goal = None
         return result.result().status == GoalStatus.STATUS_SUCCEEDED
+
+    def hesitates(self, pose) -> bool:
+        """Whether the robot has been close to its goal for a while, but Nav2 is not content.
+
+        Its controller sometimes stays a little too far away, or does not turn if the robot looks exactly backwards,
+        because both directions are equally good then.
+        """
+        if np.linalg.norm(self.node.own_pose[:2] - pose[:2]) > CLOSE:
+            self.close_since = None
+        elif self.close_since is None:
+            self.close_since = self.node.now
+        return self.close_since is not None and self.node.now - self.close_since > HESITATION
 
     def cancel(self) -> None:
         if self.goal is not None:

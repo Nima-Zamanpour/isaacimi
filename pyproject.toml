@@ -25,11 +25,11 @@ dependencies = [
 sim2d = [
     "matplotlib>=3.7",
     "numpy",
+    "scipy",
 ]
 mujoco = [
     "isaacimi[sim2d]",
     "mujoco>=4.2; python_version >= '3.11'",
-    "scipy",
     "usd-core",
 ]
 test = [

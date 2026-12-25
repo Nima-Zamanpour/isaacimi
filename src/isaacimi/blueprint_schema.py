@@ -112,6 +112,11 @@ blueprint_schema = {
                     },
                 },
             },
+            "textures": {
+                "__description": "Path to a .yaml file that gives materials a texture (MuJoCo only).",
+                "type": "string",
+                "required": False
+            },
             "robots": {
                 "__description": "A list of all robots that will spawn into the environment.",
                 "type": "list",

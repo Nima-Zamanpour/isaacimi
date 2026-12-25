@@ -23,6 +23,7 @@ class MujocoRobot:
         self.state: dict = {}  # shared between plugins, e.g. for the battery level
         self.dof_names = list(info.dof_names)
 
+        self._frames: dict = {}  # prim path -> what find_frame says
         self._step_time = step_time  # between two calls of a plugin
         self._root_to_prim = info.root_to_prim
         self._base_pose = info.base_pose  # only for arms, which cannot move away
@@ -63,17 +64,25 @@ class MujocoRobot:
 
     def get_prim_pose(self, prim_path: str) -> tuple[np.ndarray, np.ndarray]:
         """Position and orientation of a link of the robot or of a frame on it, given by its prim path."""
-        kind, index = find_frame(self._model, prim_path)
+        kind, index = self._find_frame(prim_path)
         if kind == mujoco.mjtObj.mjOBJ_BODY:
             return self._data.xpos[index].copy(), self._data.xquat[index].copy()
         return self._data.site_xpos[index].copy(), _to_quaternion(self._data.site_xmat[index])
 
     def get_center_of_mass(self, prim_path: str) -> np.ndarray:
         """Position of the centre of mass of any rigid body in the scene, also of props."""
-        kind, index = find_frame(self._model, prim_path)
+        kind, index = self._find_frame(prim_path)
         if kind != mujoco.mjtObj.mjOBJ_BODY:
             raise ValueError(f"'{prim_path}' is not a rigid body")
         return self._data.xipos[index].copy()
+
+    def _find_frame(self, prim_path: str) -> tuple[mujoco.mjtObj, int]:
+        if prim_path not in self._frames:
+            self._frames[prim_path] = find_frame(self._model, prim_path)
+        return self._frames[prim_path]
+
+    def _own_body(self, link: str) -> int:
+        return self._find_frame(f"{self.prim_path}/{link}")[1]
 
     def find_bodies(self, prefix: str) -> list[str]:
         """Prim paths of all rigid bodies in the scene that start with a prefix."""
@@ -106,14 +115,15 @@ class MujocoRobot:
         the robot can carry things but cannot drive through them. ``make_frictionless`` its wheels first.
         """
         forwards, sideways, turning = velocity
-        x_axis = self._free_pose()[:2, 0]
-        x_axis = x_axis / np.linalg.norm(x_axis)
+        rotation = self._free_pose()[:3, :3]
+        x_axis = rotation[:2, 0] / np.linalg.norm(rotation[:2, 0])
         wanted = forwards * x_axis + sideways * np.array([-x_axis[1], x_axis[0]])
         # A gain that removes a third of the error per step is stable, whether the robot is loaded or not
         gains = self._model.dof_M0[[self._free_qvel, self._free_qvel + 5]] / (3 * self._step_time)
-        force = gains[0] * (wanted - self.get_linear_velocity()[:2])
+        speed = self._data.qvel[self._free_qvel : self._free_qvel + 6]  # turning is given in the frame of the robot
+        force = gains[0] * (wanted - speed[:2])
         force *= min(1.0, max_force / max(float(np.linalg.norm(force)), 1e-9))
-        torque = gains[1] * (turning - self.get_angular_velocity()[2])
+        torque = gains[1] * (turning - rotation[2] @ speed[3:])
         self._data.xfrc_applied[self._root_id] = [*force, 0, 0, 0, np.clip(torque, -max_torque, max_torque)]
 
     def make_frictionless(self, link_names) -> None:
@@ -180,28 +190,33 @@ class MujocoRobot:
     def is_holding(self, link: str) -> bool:
         """Whether a suction cup is on and touches something that is not part of the robot."""
         cup = self._suction_cup(link)
+        if self._data.ctrl[cup] <= 0 or not self._data.ncon:
+            return False
         body = self._model.actuator_trnid[cup, 0]
-        contacts = self._data.contact
-        touching = (self._model.geom_bodyid[contacts.geom] == body).any(axis=1) if self._data.ncon else np.zeros(1)
-        return bool(self._data.ctrl[cup] > 0 and touching.any())
+        return bool((self._model.geom_bodyid[self._data.contact.geom] == body).any())
 
     def _suction_cup(self, link: str) -> int:
         if link not in self._suction:
             raise ValueError(f"Robot '{self.name}' has no suction cup '{link}'")
         return self._suction[link]
 
-
     # Conveyors
 
     def set_belt_velocity(self, link: str, velocity) -> None:
         """Let the surface of a link move with a velocity, given in the frame of the link, while the link stays."""
-        body = self._model.body(f"{self.prim_path}/{link}").id
+        body = self._own_body(link)
         first = self._model.body_geomadr[body]
         for geom in range(first, first + self._model.body_geomnum[body]):
             rotation = np.empty(9)
             mujoco.mju_quat2Mat(rotation, self._model.geom_quat[geom])
             self._model.geom_surfacevel[geom, :3] = rotation.reshape(3, 3).T @ np.asarray(velocity, dtype=float)
             self._wake_things_on(geom)
+
+    def set_color(self, link: str, rgba) -> None:
+        """Change the colour of a link, for example of a lamp."""
+        body = self._own_body(link)
+        first = self._model.body_geomadr[body]
+        self._model.geom_rgba[first : first + self._model.body_geomnum[body]] = rgba
 
     def _wake_things_on(self, geom: int) -> None:
         """MuJoCo lets things sleep that lie still. A belt that starts to move does not wake them up."""
@@ -214,12 +229,14 @@ class MujocoRobot:
 
     def is_beam_blocked(self, link: str, length: float) -> bool:
         """Whether something interrupts a light beam that starts at a link and points along its x axis."""
-        body = self._model.body(f"{self.prim_path}/{link}").id
+        body = self._own_body(link)
         direction = self._data.xmat[body].reshape(3, 3)[:, 0]
-        distance = mujoco.mj_ray(
-            self._model, self._data, self._data.xpos[body], direction, None, 1, body, np.empty(1, dtype=np.int32)
+        hit, distance = np.empty(1, dtype=np.int32), np.empty(1)
+        # This one ignores everything that is further away than the length, so it is faster than mj_ray
+        mujoco.mj_multiRay(
+            self._model, self._data, self._data.xpos[body], direction, None, True, body, hit, distance, None, 1, length
         )
-        return 0 <= distance < length
+        return bool(hit[0] >= 0 and distance[0] < length)
 
 
 def find_frame(model: mujoco.MjModel, prim_path: str) -> tuple[mujoco.mjtObj, int]:

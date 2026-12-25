@@ -367,9 +367,10 @@ Run this simulation in real time, because Nav2 controls the robot at a fixed rat
 - **Models.** The USD files are converted when the simulation starts. The lidar sees the original meshes. For collisions, they are split into convex parts, so robots can drive under shelves. This takes up to a minute for a new model and is then remembered on disk.
 - **Loose objects.** Rigid bodies in props, such as shelves and bins, can be pushed and lifted. Everything else is fixed.
 - **Plugins.** The plugins that call Isaac Sim directly have a MuJoCo version with the same name and parameters in [plugins.py](src/isaacimi/mujoco_sim/plugins.py), which is used automatically. Plugins that only use ROS 2 and `robot` work in both simulators.
+- **Textures.** `scene: {textures: textures.yaml}` in a blueprint gives materials an image, see [textures.py](src/isaacimi/mujoco_sim/textures.py). Without it, everything has the plain colour of its material.
 - **Without ROS 2.** `MujocoSimulation` can be used directly from Python, also on Windows: `pip install -e ".[mujoco]"` (Python 3.11+).
 
-Limits: there are no textures, the only camera is `CameraPlugin`, collision shapes can be off by about 1 cm, and `PointCloud2` lidars have 16 rows. `CmdVelKinematicPlugin` moves the robot in small jumps, so use `MecanumDrivePlugin` for robots that carry something.
+Limits: images inside USD files are not used, the only camera is `CameraPlugin`, collision shapes can be off by about 1 cm, and `PointCloud2` lidars have 16 rows. `CmdVelKinematicPlugin` moves the robot in small jumps, so use `MecanumDrivePlugin` for robots that carry something.
 
 ## 2D simulator (no Isaac Sim needed)
 
